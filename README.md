@@ -10,10 +10,10 @@ jwrap is a **C++ library** that lets you **read and write JSON** and convert bet
 - Typed `get`, `try_get`, `at`, and `set` / `push`, with exceptions for missing keys, type mismatches, and out-of-range numbers
 - `std::optional`: a missing key or JSON null reads as `nullopt`, and an empty optional is omitted from an object
 - `std::vector`, `std::array`, C arrays, `std::map`, and `std::vector<std::pair>`
-- Struct fields registered with `JW_JSON_OBJECT` (up to 8 fields), `JW_JSON_OBJECT_DERIVED` to append a derived struct's fields after one public base, or a custom `jw::Converter`
-- Tuple fields registered with `JW_JSON_ARRAY` (up to 8 fields), or `JW_JSON_ARRAY_DERIVED` to append a derived tuple's positions after one public base. The minimum length runs through the last field that is not `std::optional`, and each position is labeled with `description`
+- Struct fields registered with `JW_JSON_OBJECT` (up to 32 fields), `JW_JSON_OBJECT_DERIVED` to append a derived struct's fields after one public base, or a custom `jw::Converter`
+- Tuple fields registered with `JW_JSON_ARRAY` (up to 32 fields), or `JW_JSON_ARRAY_DERIVED` to append a derived tuple's positions after one public base. The minimum length runs through the last field that is not `std::optional`, and each position is labeled with `description`
 - Enums registered with `JW_JSON_ENUM` (up to 32 enumerators), read and written as JSON strings
-- `std::variant` registered with `JW_JSON_VARIANT_TAG` (a field value selects the alternative) or `JW_JSON_VARIANT_KEY` (a single key selects it), up to 8 alternatives. The type is a using-alias or a class that publicly inherits `std::variant`
+- `std::variant` registered with `JW_JSON_VARIANT_TAG` (a field value selects the alternative) or `JW_JSON_VARIANT_KEY` (a single key selects it), up to 32 alternatives. The type is a using-alias or a class that publicly inherits `std::variant`
 - JSON Schema draft 2020-12 from those registrations through `jw::schema::of<T>()`, or from `Converter<T>::schema()`
 - Optional parse flags for comments and trailing commas
 - Compact output, 4-space pretty print, and 2-space pretty print
@@ -231,7 +231,7 @@ Object keys must encode as JSON strings. A `std::map` is ordered by key. A `std:
 
 ### Custom types
 
-`JW_JSON_OBJECT` is invoked at global scope and accepts up to 8 fields. A `std::optional` field is omitted when empty.
+`JW_JSON_OBJECT` is invoked at global scope and accepts up to 32 fields. A `std::optional` field is omitted when empty.
 
 ```cpp
 struct Address {
@@ -242,7 +242,7 @@ struct Address {
 JW_JSON_OBJECT(Address, city, zip)
 ```
 
-`JW_JSON_OBJECT_DERIVED` is invoked at global scope. It takes the derived type, one public base registered with `JW_JSON_OBJECT` or `JW_JSON_OBJECT_DERIVED`, and up to 8 fields of its own. Zero own fields is allowed. Inherited fields do not count toward that cap. Field order is the base fields, then the derived fields. A chain flattens the same way. The base keeps its own registration.
+`JW_JSON_OBJECT_DERIVED` is invoked at global scope. It takes the derived type, one public base registered with `JW_JSON_OBJECT` or `JW_JSON_OBJECT_DERIVED`, and up to 32 fields of its own. Zero own fields is allowed. Inherited fields do not count toward that cap. Field order is the base fields, then the derived fields. A chain flattens the same way. The base keeps its own registration.
 
 ```cpp
 struct LabeledAddress : Address {
@@ -254,7 +254,7 @@ JW_JSON_OBJECT_DERIVED(LabeledAddress, Address, label)
 
 `{"city": "Singapore", "zip": 123456, "label": "home"}` is a `LabeledAddress`. `{"city": "Singapore", "zip": 123456}` is still an `Address`. A missing `city` or `zip` throws `jw::missing_key`.
 
-`JW_JSON_ARRAY` is invoked at global scope and accepts up to 8 fields. The value is a JSON array in field order, like a TypeScript tuple `[x: number, y?: number, z?: number]`. Each position's schema `description` is the field name. The minimum length is one past the last field that is not `std::optional`. Trailing empty optionals are omitted. An empty optional before a later present field is JSON null. A shorter array, a longer array, or a value that is not an array throws `jw::type_error`.
+`JW_JSON_ARRAY` is invoked at global scope and accepts up to 32 fields. The value is a JSON array in field order, like a TypeScript tuple `[x: number, y?: number, z?: number]`. Each position's schema `description` is the field name. The minimum length is one past the last field that is not `std::optional`. Trailing empty optionals are omitted. An empty optional before a later present field is JSON null. A shorter array, a longer array, or a value that is not an array throws `jw::type_error`.
 
 ```cpp
 struct Point {
@@ -290,7 +290,7 @@ JW_JSON_ENUM(Status, Ok, Error)
 
 Specialize `jw::EnumTraits<T>` for custom names or more than 32 enumerators. `entries()` returns pairs of enumerator and name. The first match is used when two enumerators share a value.
 
-`JW_JSON_VARIANT_TAG` and `JW_JSON_VARIANT_KEY` are invoked at global scope and accept up to 8 names. The registered type is a using-alias, or a class that publicly inherits `std::variant` and its constructors (`using variant::variant`). `std::variant<Circle, Rect>` contains a comma, so it cannot be a macro argument. Names follow the alternative order and are written as JSON strings. The registration belongs to that type, so a variant is registered with only one of the two macros. Two aliases of the same `std::variant` are the same type. A derived class is a different type and needs its own registration.
+`JW_JSON_VARIANT_TAG` and `JW_JSON_VARIANT_KEY` are invoked at global scope and accept up to 32 names. The registered type is a using-alias, or a class that publicly inherits `std::variant` and its constructors (`using variant::variant`). `std::variant<Circle, Rect>` contains a comma, so it cannot be a macro argument. Names follow the alternative order and are written as JSON strings. The registration belongs to that type, so a variant is registered with only one of the two macros. Two aliases of the same `std::variant` are the same type. A derived class is a different type and needs its own registration.
 
 `JW_JSON_VARIANT_TAG` selects the alternative from the value of a field. That same object is the payload, so each alternative must encode as a JSON object. Encode writes the alternative's fields, then the tag. A missing tag throws `jw::missing_key`. An unknown name, a tag that is not a string, a value that is not an object, or an alternative that does not encode as an object throws `jw::type_error`. The tag key should not also be a field of the alternative, because encode replaces that key with the tag.
 
@@ -336,7 +336,7 @@ JW_JSON_VARIANT_KEY(Place, address, point)
 
 `Place{Address{"Singapore", 123456}}` writes `{"address": {"city": "Singapore", "zip": 123456}}`. `Place{Point{1, 2, std::nullopt}}` writes `{"point": [1, 2]}`.
 
-Specialize `jw::VariantTraits<T>` for more than 8 alternatives, or for a name that is not an identifier. `names()` returns the JSON names in alternative order. Tag mode also defines `tag()` as the discriminator field name. Key mode omits `tag()`.
+Specialize `jw::VariantTraits<T>` for more than 32 alternatives, or for a name that is not an identifier. `names()` returns the JSON names in alternative order. Tag mode also defines `tag()` as the discriminator field name. Key mode omits `tag()`.
 
 For a type these macros do not cover, specialize `jw::Converter<T>` with `encode`, `decode`, and `schema`.
 

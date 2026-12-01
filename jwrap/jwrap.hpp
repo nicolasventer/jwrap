@@ -1816,32 +1816,107 @@ namespace jw
 } // namespace jw
 
 // ============================================================
-// JW_JSON_OBJECT macro (up to 8 fields)
+// JW_JSON_OBJECT macro (up to 32 fields)
 // Invoke at global namespace scope.
 // ============================================================
 
 #define JW_DETAIL_FIELD(TYPE, FIELD) std::make_pair(#FIELD, &TYPE::FIELD)
 
-#define JW_DETAIL_FIELDS_1(T, a) JW_DETAIL_FIELD(T, a)
+#define JW_DETAIL_FIELDS_1(T, a)		 JW_DETAIL_FIELD(T, a)
+#define JW_DETAIL_FIELDS_2(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_1(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_3(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_2(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_4(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_3(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_5(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_4(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_6(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_5(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_7(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_6(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_8(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_7(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_9(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_8(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_10(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_9(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_11(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_10(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_12(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_11(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_13(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_12(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_14(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_13(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_15(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_14(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_16(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_15(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_17(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_16(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_18(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_17(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_19(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_18(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_20(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_19(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_21(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_20(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_22(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_21(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_23(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_22(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_24(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_23(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_25(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_24(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_26(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_25(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_27(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_26(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_28(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_27(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_29(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_28(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_30(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_29(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_31(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_30(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_32(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_31(T, __VA_ARGS__)
 
-#define JW_DETAIL_FIELDS_2(T, a, b) JW_DETAIL_FIELDS_1(T, a), JW_DETAIL_FIELD(T, b)
-
-#define JW_DETAIL_FIELDS_3(T, a, b, c) JW_DETAIL_FIELDS_2(T, a, b), JW_DETAIL_FIELD(T, c)
-
-#define JW_DETAIL_FIELDS_4(T, a, b, c, d) JW_DETAIL_FIELDS_3(T, a, b, c), JW_DETAIL_FIELD(T, d)
-
-#define JW_DETAIL_FIELDS_5(T, a, b, c, d, e) JW_DETAIL_FIELDS_4(T, a, b, c, d), JW_DETAIL_FIELD(T, e)
-
-#define JW_DETAIL_FIELDS_6(T, a, b, c, d, e, f) JW_DETAIL_FIELDS_5(T, a, b, c, d, e), JW_DETAIL_FIELD(T, f)
-
-#define JW_DETAIL_FIELDS_7(T, a, b, c, d, e, f, g) JW_DETAIL_FIELDS_6(T, a, b, c, d, e, f), JW_DETAIL_FIELD(T, g)
-
-#define JW_DETAIL_FIELDS_8(T, a, b, c, d, e, f, g, h) JW_DETAIL_FIELDS_7(T, a, b, c, d, e, f, g), JW_DETAIL_FIELD(T, h)
-
-#define JW_DETAIL_GET_MACRO(_1, _2, _3, _4, _5, _6, _7, _8, NAME, ...) NAME
+#define JW_DETAIL_GET_MACRO(_1, \
+	_2,                         \
+	_3,                         \
+	_4,                         \
+	_5,                         \
+	_6,                         \
+	_7,                         \
+	_8,                         \
+	_9,                         \
+	_10,                        \
+	_11,                        \
+	_12,                        \
+	_13,                        \
+	_14,                        \
+	_15,                        \
+	_16,                        \
+	_17,                        \
+	_18,                        \
+	_19,                        \
+	_20,                        \
+	_21,                        \
+	_22,                        \
+	_23,                        \
+	_24,                        \
+	_25,                        \
+	_26,                        \
+	_27,                        \
+	_28,                        \
+	_29,                        \
+	_30,                        \
+	_31,                        \
+	_32,                        \
+	NAME,                       \
+	...)                        \
+	NAME
 
 #define JW_DETAIL_FIELDS(T, ...)     \
 	JW_DETAIL_GET_MACRO(__VA_ARGS__, \
+		JW_DETAIL_FIELDS_32,         \
+		JW_DETAIL_FIELDS_31,         \
+		JW_DETAIL_FIELDS_30,         \
+		JW_DETAIL_FIELDS_29,         \
+		JW_DETAIL_FIELDS_28,         \
+		JW_DETAIL_FIELDS_27,         \
+		JW_DETAIL_FIELDS_26,         \
+		JW_DETAIL_FIELDS_25,         \
+		JW_DETAIL_FIELDS_24,         \
+		JW_DETAIL_FIELDS_23,         \
+		JW_DETAIL_FIELDS_22,         \
+		JW_DETAIL_FIELDS_21,         \
+		JW_DETAIL_FIELDS_20,         \
+		JW_DETAIL_FIELDS_19,         \
+		JW_DETAIL_FIELDS_18,         \
+		JW_DETAIL_FIELDS_17,         \
+		JW_DETAIL_FIELDS_16,         \
+		JW_DETAIL_FIELDS_15,         \
+		JW_DETAIL_FIELDS_14,         \
+		JW_DETAIL_FIELDS_13,         \
+		JW_DETAIL_FIELDS_12,         \
+		JW_DETAIL_FIELDS_11,         \
+		JW_DETAIL_FIELDS_10,         \
+		JW_DETAIL_FIELDS_9,          \
 		JW_DETAIL_FIELDS_8,          \
 		JW_DETAIL_FIELDS_7,          \
 		JW_DETAIL_FIELDS_6,          \
@@ -1863,7 +1938,7 @@ namespace jw
 	}
 
 // ============================================================
-// JW_JSON_ARRAY macro (up to 8 fields)
+// JW_JSON_ARRAY macro (up to 32 fields)
 // Invoke at global namespace scope.
 // Fields are a JSON tuple in this order. The minimum length
 // runs through the last field that is not std::optional.
@@ -1882,11 +1957,47 @@ namespace jw
 // ============================================================
 // JW_JSON_OBJECT_DERIVED and JW_JSON_ARRAY_DERIVED
 // Invoke at global namespace scope.
-// (TYPE, BASE) or (TYPE, BASE, up to 8 own fields).
+// (TYPE, BASE) or (TYPE, BASE, up to 32 own fields).
 // Field order is the base registration, then own fields.
 // ============================================================
 
-#define JW_DETAIL_DERIVED_SELECT(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, NAME, ...) NAME
+#define JW_DETAIL_DERIVED_SELECT(_1, \
+	_2,                              \
+	_3,                              \
+	_4,                              \
+	_5,                              \
+	_6,                              \
+	_7,                              \
+	_8,                              \
+	_9,                              \
+	_10,                             \
+	_11,                             \
+	_12,                             \
+	_13,                             \
+	_14,                             \
+	_15,                             \
+	_16,                             \
+	_17,                             \
+	_18,                             \
+	_19,                             \
+	_20,                             \
+	_21,                             \
+	_22,                             \
+	_23,                             \
+	_24,                             \
+	_25,                             \
+	_26,                             \
+	_27,                             \
+	_28,                             \
+	_29,                             \
+	_30,                             \
+	_31,                             \
+	_32,                             \
+	_33,                             \
+	_34,                             \
+	NAME,                            \
+	...)                             \
+	NAME
 
 #define JW_DETAIL_OBJECT_DERIVED(TYPE, BASE, FIELDS)                                                                       \
 	namespace jw                                                                                                           \
@@ -1909,17 +2020,41 @@ namespace jw
 		BASE,                                            \
 		std::tuple_cat(StructTraits<BASE>::fields(), std::make_tuple(JW_DETAIL_FIELDS(TYPE, __VA_ARGS__))))
 
-#define JW_JSON_OBJECT_DERIVED(...)        \
-	JW_DETAIL_DERIVED_SELECT(__VA_ARGS__,  \
-		JW_DETAIL_OBJECT_DERIVED_FIELDS,   \
-		JW_DETAIL_OBJECT_DERIVED_FIELDS,   \
-		JW_DETAIL_OBJECT_DERIVED_FIELDS,   \
-		JW_DETAIL_OBJECT_DERIVED_FIELDS,   \
-		JW_DETAIL_OBJECT_DERIVED_FIELDS,   \
-		JW_DETAIL_OBJECT_DERIVED_FIELDS,   \
-		JW_DETAIL_OBJECT_DERIVED_FIELDS,   \
-		JW_DETAIL_OBJECT_DERIVED_FIELDS,   \
-		JW_DETAIL_OBJECT_DERIVED_0,        \
+#define JW_JSON_OBJECT_DERIVED(...)       \
+	JW_DETAIL_DERIVED_SELECT(__VA_ARGS__, \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_0,       \
 		extra)(__VA_ARGS__)
 
 #define JW_DETAIL_ARRAY_DERIVED(TYPE, BASE, FIELDS)                                                                    \
@@ -1945,6 +2080,30 @@ namespace jw
 
 #define JW_JSON_ARRAY_DERIVED(...)        \
 	JW_DETAIL_DERIVED_SELECT(__VA_ARGS__, \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
 		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
 		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
 		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
@@ -2080,7 +2239,7 @@ namespace jw
 	}
 
 // ============================================================
-// JW_JSON_VARIANT_TAG and JW_JSON_VARIANT_KEY (up to 8 names)
+// JW_JSON_VARIANT_TAG and JW_JSON_VARIANT_KEY (up to 32 names)
 // Invoke at global namespace scope.
 // The variant type is a using-alias, or a class that publicly
 // inherits std::variant and its constructors. A comma inside the
@@ -2088,17 +2247,65 @@ namespace jw
 // Names are JSON strings in alternative order.
 // ============================================================
 
-#define JW_DETAIL_VARIANT_NAMES_1(a)					  #a
-#define JW_DETAIL_VARIANT_NAMES_2(a, b)					  #a, #b
-#define JW_DETAIL_VARIANT_NAMES_3(a, b, c)				  #a, #b, #c
-#define JW_DETAIL_VARIANT_NAMES_4(a, b, c, d)			  #a, #b, #c, #d
-#define JW_DETAIL_VARIANT_NAMES_5(a, b, c, d, e)		  #a, #b, #c, #d, #e
-#define JW_DETAIL_VARIANT_NAMES_6(a, b, c, d, e, f)		  #a, #b, #c, #d, #e, #f
-#define JW_DETAIL_VARIANT_NAMES_7(a, b, c, d, e, f, g)	  #a, #b, #c, #d, #e, #f, #g
-#define JW_DETAIL_VARIANT_NAMES_8(a, b, c, d, e, f, g, h) #a, #b, #c, #d, #e, #f, #g, #h
+#define JW_DETAIL_VARIANT_NAMES_1(a)	   #a
+#define JW_DETAIL_VARIANT_NAMES_2(a, ...)  #a, JW_DETAIL_VARIANT_NAMES_1(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_3(a, ...)  #a, JW_DETAIL_VARIANT_NAMES_2(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_4(a, ...)  #a, JW_DETAIL_VARIANT_NAMES_3(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_5(a, ...)  #a, JW_DETAIL_VARIANT_NAMES_4(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_6(a, ...)  #a, JW_DETAIL_VARIANT_NAMES_5(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_7(a, ...)  #a, JW_DETAIL_VARIANT_NAMES_6(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_8(a, ...)  #a, JW_DETAIL_VARIANT_NAMES_7(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_9(a, ...)  #a, JW_DETAIL_VARIANT_NAMES_8(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_10(a, ...) #a, JW_DETAIL_VARIANT_NAMES_9(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_11(a, ...) #a, JW_DETAIL_VARIANT_NAMES_10(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_12(a, ...) #a, JW_DETAIL_VARIANT_NAMES_11(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_13(a, ...) #a, JW_DETAIL_VARIANT_NAMES_12(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_14(a, ...) #a, JW_DETAIL_VARIANT_NAMES_13(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_15(a, ...) #a, JW_DETAIL_VARIANT_NAMES_14(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_16(a, ...) #a, JW_DETAIL_VARIANT_NAMES_15(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_17(a, ...) #a, JW_DETAIL_VARIANT_NAMES_16(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_18(a, ...) #a, JW_DETAIL_VARIANT_NAMES_17(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_19(a, ...) #a, JW_DETAIL_VARIANT_NAMES_18(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_20(a, ...) #a, JW_DETAIL_VARIANT_NAMES_19(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_21(a, ...) #a, JW_DETAIL_VARIANT_NAMES_20(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_22(a, ...) #a, JW_DETAIL_VARIANT_NAMES_21(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_23(a, ...) #a, JW_DETAIL_VARIANT_NAMES_22(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_24(a, ...) #a, JW_DETAIL_VARIANT_NAMES_23(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_25(a, ...) #a, JW_DETAIL_VARIANT_NAMES_24(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_26(a, ...) #a, JW_DETAIL_VARIANT_NAMES_25(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_27(a, ...) #a, JW_DETAIL_VARIANT_NAMES_26(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_28(a, ...) #a, JW_DETAIL_VARIANT_NAMES_27(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_29(a, ...) #a, JW_DETAIL_VARIANT_NAMES_28(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_30(a, ...) #a, JW_DETAIL_VARIANT_NAMES_29(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_31(a, ...) #a, JW_DETAIL_VARIANT_NAMES_30(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_32(a, ...) #a, JW_DETAIL_VARIANT_NAMES_31(__VA_ARGS__)
 
 #define JW_DETAIL_VARIANT_NAMES(...) \
 	JW_DETAIL_GET_MACRO(__VA_ARGS__, \
+		JW_DETAIL_VARIANT_NAMES_32,  \
+		JW_DETAIL_VARIANT_NAMES_31,  \
+		JW_DETAIL_VARIANT_NAMES_30,  \
+		JW_DETAIL_VARIANT_NAMES_29,  \
+		JW_DETAIL_VARIANT_NAMES_28,  \
+		JW_DETAIL_VARIANT_NAMES_27,  \
+		JW_DETAIL_VARIANT_NAMES_26,  \
+		JW_DETAIL_VARIANT_NAMES_25,  \
+		JW_DETAIL_VARIANT_NAMES_24,  \
+		JW_DETAIL_VARIANT_NAMES_23,  \
+		JW_DETAIL_VARIANT_NAMES_22,  \
+		JW_DETAIL_VARIANT_NAMES_21,  \
+		JW_DETAIL_VARIANT_NAMES_20,  \
+		JW_DETAIL_VARIANT_NAMES_19,  \
+		JW_DETAIL_VARIANT_NAMES_18,  \
+		JW_DETAIL_VARIANT_NAMES_17,  \
+		JW_DETAIL_VARIANT_NAMES_16,  \
+		JW_DETAIL_VARIANT_NAMES_15,  \
+		JW_DETAIL_VARIANT_NAMES_14,  \
+		JW_DETAIL_VARIANT_NAMES_13,  \
+		JW_DETAIL_VARIANT_NAMES_12,  \
+		JW_DETAIL_VARIANT_NAMES_11,  \
+		JW_DETAIL_VARIANT_NAMES_10,  \
+		JW_DETAIL_VARIANT_NAMES_9,   \
 		JW_DETAIL_VARIANT_NAMES_8,   \
 		JW_DETAIL_VARIANT_NAMES_7,   \
 		JW_DETAIL_VARIANT_NAMES_6,   \
@@ -2109,9 +2316,44 @@ namespace jw
 		JW_DETAIL_VARIANT_NAMES_1,   \
 		extra)(__VA_ARGS__)
 
-#define JW_DETAIL_VARIANT_COUNT_I(_1, _2, _3, _4, _5, _6, _7, _8, N, ...) N
+#define JW_DETAIL_VARIANT_COUNT_I(_1, \
+	_2,                               \
+	_3,                               \
+	_4,                               \
+	_5,                               \
+	_6,                               \
+	_7,                               \
+	_8,                               \
+	_9,                               \
+	_10,                              \
+	_11,                              \
+	_12,                              \
+	_13,                              \
+	_14,                              \
+	_15,                              \
+	_16,                              \
+	_17,                              \
+	_18,                              \
+	_19,                              \
+	_20,                              \
+	_21,                              \
+	_22,                              \
+	_23,                              \
+	_24,                              \
+	_25,                              \
+	_26,                              \
+	_27,                              \
+	_28,                              \
+	_29,                              \
+	_30,                              \
+	_31,                              \
+	_32,                              \
+	N,                                \
+	...)                              \
+	N
 
-#define JW_DETAIL_VARIANT_COUNT(...) JW_DETAIL_VARIANT_COUNT_I(__VA_ARGS__, 8, 7, 6, 5, 4, 3, 2, 1, extra)
+#define JW_DETAIL_VARIANT_COUNT(...) \
+	JW_DETAIL_VARIANT_COUNT_I(__VA_ARGS__, 32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, extra)
 
 #define JW_JSON_VARIANT_TAG(TYPE, FIELD, ...)                                                                               \
 	namespace jw                                                                                                            \

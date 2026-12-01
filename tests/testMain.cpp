@@ -154,6 +154,76 @@ using Eight = std::variant<std::array<int, 1>,
 
 JW_JSON_VARIANT_KEY(Eight, a, b, c, d, e, f, g, h)
 
+struct WideObject
+{
+	int f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15;
+	int f16, f17, f18, f19, f20, f21, f22, f23, f24, f25, f26, f27, f28, f29, f30, f31;
+};
+
+JW_JSON_OBJECT(WideObject, f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20,
+	f21, f22, f23, f24, f25, f26, f27, f28, f29, f30, f31)
+
+struct WideArray
+{
+	int f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15;
+	int f16, f17, f18, f19, f20, f21, f22, f23, f24, f25, f26, f27, f28, f29, f30, f31;
+};
+
+JW_JSON_ARRAY(WideArray, f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20,
+	f21, f22, f23, f24, f25, f26, f27, f28, f29, f30, f31)
+
+struct WideBase
+{
+	int base;
+};
+
+JW_JSON_OBJECT(WideBase, base)
+
+struct WideDerived : WideBase
+{
+	int f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15;
+	int f16, f17, f18, f19, f20, f21, f22, f23, f24, f25, f26, f27, f28, f29, f30, f31;
+};
+
+JW_JSON_OBJECT_DERIVED(WideDerived, WideBase, f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16,
+	f17, f18, f19, f20, f21, f22, f23, f24, f25, f26, f27, f28, f29, f30, f31)
+
+using ThirtyTwo = std::variant<std::array<int, 1>,
+	std::array<int, 2>,
+	std::array<int, 3>,
+	std::array<int, 4>,
+	std::array<int, 5>,
+	std::array<int, 6>,
+	std::array<int, 7>,
+	std::array<int, 8>,
+	std::array<int, 9>,
+	std::array<int, 10>,
+	std::array<int, 11>,
+	std::array<int, 12>,
+	std::array<int, 13>,
+	std::array<int, 14>,
+	std::array<int, 15>,
+	std::array<int, 16>,
+	std::array<int, 17>,
+	std::array<int, 18>,
+	std::array<int, 19>,
+	std::array<int, 20>,
+	std::array<int, 21>,
+	std::array<int, 22>,
+	std::array<int, 23>,
+	std::array<int, 24>,
+	std::array<int, 25>,
+	std::array<int, 26>,
+	std::array<int, 27>,
+	std::array<int, 28>,
+	std::array<int, 29>,
+	std::array<int, 30>,
+	std::array<int, 31>,
+	std::array<int, 32>>;
+
+JW_JSON_VARIANT_KEY(ThirtyTwo, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19,
+	a20, a21, a22, a23, a24, a25, a26, a27, a28, a29, a30, a31)
+
 struct TuplePoint
 {
 	int x;
@@ -657,6 +727,50 @@ TEST_CASE("variants registered with JW_JSON_VARIANT_KEY discriminate by key pres
 	CHECK(eight_value["h"].at<int>(7) == 8);
 	CHECK(std::get<7>(jw::from_json<Eight>(eight_value))[7] == 8);
 	CHECK(jw::to_value(Eight{std::array<int, 1>{9}}).dump() == R"({"a":[9]})");
+}
+
+TEST_CASE("macros accept 32 elements")
+{
+	WideObject object{};
+	object.f0 = 1;
+	object.f31 = 32;
+	const auto object_value = jw::to_value(object);
+	CHECK(object_value.get<int>("f0") == 1);
+	CHECK(object_value.get<int>("f31") == 32);
+	const WideObject object_copy = jw::from_json<WideObject>(object_value);
+	CHECK(object_copy.f0 == 1);
+	CHECK(object_copy.f31 == 32);
+
+	WideArray array{};
+	array.f0 = 1;
+	array.f31 = 32;
+	const auto array_value = jw::to_value(array);
+	CHECK(array_value.size() == 32);
+	CHECK(array_value.at<int>(0) == 1);
+	CHECK(array_value.at<int>(31) == 32);
+	const WideArray array_copy = jw::from_json<WideArray>(array_value);
+	CHECK(array_copy.f0 == 1);
+	CHECK(array_copy.f31 == 32);
+
+	WideDerived derived{};
+	derived.base = 7;
+	derived.f0 = 1;
+	derived.f31 = 32;
+	const auto derived_value = jw::to_value(derived);
+	CHECK(derived_value.get<int>("base") == 7);
+	CHECK(derived_value.get<int>("f0") == 1);
+	CHECK(derived_value.get<int>("f31") == 32);
+	const WideDerived derived_copy = jw::from_json<WideDerived>(derived_value);
+	CHECK(derived_copy.base == 7);
+	CHECK(derived_copy.f0 == 1);
+	CHECK(derived_copy.f31 == 32);
+
+	CHECK(jw::to_value(ThirtyTwo{std::array<int, 1>{9}}).dump() == R"({"a0":[9]})");
+	std::array<int, 32> last{};
+	last[31] = 32;
+	const auto last_value = jw::to_value(ThirtyTwo{last});
+	CHECK(last_value["a31"].at<int>(31) == 32);
+	CHECK(std::get<31>(jw::from_json<ThirtyTwo>(last_value))[31] == 32);
 }
 
 TEST_CASE("json schema for built-in and container types")
