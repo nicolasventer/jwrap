@@ -160,6 +160,217 @@ This compiles `tests/testMain.cpp` and runs the resulting executable. A coverage
 
 ## Usage
 
+### API
+
+```cpp
+// Parse text into a Value. flags defaults to e_read_flag::none.
+// Use allow_comments, allow_trailing_commas, or allow_comments_and_trailing_commas. Throws parse_error.
+jw::Value jw::parse(const std::string& text, jw::e_read_flag flags = jw::e_read_flag::none);
+
+// Empty JSON object. Same as Value::object(). Chain set() to add members.
+jw::Value jw::object();
+
+// Empty JSON array. Same as Value::array(). Chain push() to append items.
+jw::Value jw::array();
+
+// Serialize value. pretty == false is compact; true is 4-space pretty print. Same as value.dump(pretty).
+std::string jw::stringify(const jw::Value& value, bool pretty = false);
+
+// Serialize with e_write_flag: compact, pretty (4 spaces), or pretty_two_spaces.
+std::string jw::stringify(const jw::Value& value, jw::e_write_flag flags);
+
+// JSON null. Value() and Value::null() are the same.
+jw::Value::Value();
+
+// JSON null. Value() and Value::null() are the same.
+static jw::Value jw::Value::null();
+
+// Empty JSON object. jw::object() calls this.
+static jw::Value jw::Value::object();
+
+// Empty JSON array. jw::array() calls this.
+static jw::Value jw::Value::array();
+
+// Parse text into a Value. flags defaults to e_read_flag::none.
+// Use allow_comments, allow_trailing_commas, or allow_comments_and_trailing_commas. Throws parse_error.
+static jw::Value jw::Value::parse(const std::string& text, jw::e_read_flag flags = jw::e_read_flag::none);
+
+// Serialize with e_write_flag: compact, pretty (4 spaces), or pretty_two_spaces.
+std::string value.dump(jw::e_write_flag flags) const;
+
+// Serialize this value. pretty == false is compact; true is 4-space pretty print.
+std::string value.dump(bool pretty = false) const;
+
+// True when this value is JSON null.
+bool value.is_null() const;
+
+// True when this value is a JSON object.
+bool value.is_object() const;
+
+// True when this value is a JSON array.
+bool value.is_array() const;
+
+// True when this value is a JSON string.
+bool value.is_string() const;
+
+// True when this value is a JSON number, integer or floating point.
+bool value.is_number() const;
+
+// True when this value is a JSON boolean.
+bool value.is_bool() const;
+
+// Member count of an object, element count of an array, otherwise 0.
+std::size_t value.size() const;
+
+// True when this object contains key. False for a missing key or when this value is not an object.
+bool value.has_key(const std::string& key) const;
+
+// Object member. Throws jw::error when this value is not an object, and missing_key when key is absent.
+jw::Value value.operator[](const std::string& key) const;
+
+// Array element. Throws jw::error when this value is not an array, and std::out_of_range when index is past the end.
+jw::Value value.operator[](std::size_t index) const;
+
+// Insert or replace key. An empty std::optional removes the key. Returns *this so calls can chain.
+template <class T> jw::Value& value.set(const std::string& key, const T& item);
+
+// String literal overload. A null const char* writes JSON null.
+jw::Value& value.set(const std::string& key, const char* item);
+
+// Append an element. Returns *this so calls can chain. Throws jw::error when this value is not an array.
+template <class T> jw::Value& value.push(const T& item);
+
+// Read array element index as T. Throws std::out_of_range when index is past the end, and jw::error when this value is not an array.
+template <class T> T value.at(std::size_t index) const;
+
+// Read object member key as T. std::optional<U> is nullopt when the key is missing or the value is null.
+// A missing key for any other T throws missing_key. A present value of the wrong type throws.
+template <class T> T value.get(const std::string& key) const;
+
+// Decode this value as T. Same as jw::from_json<T>(value).
+template <class T> T value.get() const;
+
+// nullopt only when key is missing. A present null or a wrong type still throws.
+template <class T> std::optional<T> value.try_get(const std::string& key) const;
+
+// Copy a JSON array into a C array of length N. Throws type_error when the length differs.
+template <class T, std::size_t N> void value.read_to(T (&destination)[N]) const;
+
+// Underlying yyjson_mut_val*. Do not free it.
+yyjson_mut_val* value.mut_val() const noexcept;
+
+// Underlying yyjson_mut_doc* owned by this value. Do not free it.
+yyjson_mut_doc* value.mut_doc() const noexcept;
+
+// Encode a C++ value. Built-ins include string, bool, numbers, nullptr, optional, vector, array, C array, map, and vector of pairs.
+// Registered types and Converter<T> work too.
+template <class T> jw::Value jw::to_value(const T& value);
+
+// Decode value as T. Read a C array with read_to. Throws type_error, missing_key, or std::out_of_range.
+template <class T> T jw::from_json(const jw::Value& value);
+
+// Update data from the fields or elements that are present. Omitted ones stay.
+// A new key, a new vector element, $replace, or a changed variant alternative is read with from_json.
+template <class T> void jw::override_from_json(T& data, const jw::Value& value);
+
+// Register Type fields as a JSON object, in this order, up to 32. Call at global scope.
+// A non-optional field is required. An empty std::optional is omitted on write and reads as nullopt.
+JW_JSON_OBJECT(Type, field, ...)
+
+// Same object, with Base's fields first, then these fields. (Type, Base) alone appends no extra fields.
+JW_JSON_OBJECT_DERIVED(Type, Base, field, ...)
+
+// Register Type fields as a JSON array tuple, in this order, up to 32. Call at global scope.
+// The minimum length runs through the last field that is not std::optional. A missing tail slot of an optional field is nullopt.
+JW_JSON_ARRAY(Type, field, ...)
+
+// Same tuple, with Base's positions first, then these positions. (Type, Base) alone appends no extra positions.
+JW_JSON_ARRAY_DERIVED(Type, Base, field, ...)
+
+// Read and write Enum as a JSON string, using these enumerator names, up to 32. Call at global scope.
+JW_JSON_ENUM(Enum, Name, ...)
+
+// std::variant selected by object field "tag". Names follow alternative order, up to 32. Call at global scope.
+// The type is a using-alias or a class that publicly inherits std::variant. A comma in that type splits the macro.
+JW_JSON_VARIANT_TAG(Variant, tag, name, ...)
+
+// Same variant, selected by a single object key. Each name is that alternative's only key.
+// The type is a using-alias or a class that publicly inherits std::variant. A comma in that type splits the macro.
+JW_JSON_VARIANT_KEY(Variant, name, ...)
+
+// Specialize in namespace jw for a type the macros do not cover.
+// encode builds JSON, decode reads it, override_decode applies a partial update, and schema() feeds schema::of<T>().
+template <> struct jw::Converter<T>
+{
+	static jw::Value encode(const T& value);
+	static T decode(const jw::Value& value);
+	static void override_decode(T& data, const jw::Value& value);
+	static jw::Value schema();
+};
+
+// {"type": "string"}
+jw::Value jw::schema::string();
+
+// {"type": "boolean"}
+jw::Value jw::schema::boolean();
+
+// {"type": "integer"}
+jw::Value jw::schema::integer();
+
+// {"type": "number"}
+jw::Value jw::schema::number();
+
+// {"type": "null"}
+jw::Value jw::schema::null();
+
+// {} Accepts any JSON value.
+jw::Value jw::schema::any();
+
+// {"type":"array","items":items}. Pass min_length and max_length to add minItems and maxItems.
+jw::Value jw::schema::array(const jw::Value& items,
+	std::optional<std::size_t> min_length = std::nullopt,
+	std::optional<std::size_t> max_length = std::nullopt);
+
+// {"type":"object","additionalProperties":value_schema}
+jw::Value jw::schema::map(const jw::Value& value_schema);
+
+// A property for schema::object. The name is listed in required.
+jw::schema::field jw::schema::required(const char* name, jw::Value schema);
+
+// A property for schema::object. The name is left out of required.
+// It does not allow null; wrap the field schema in nullable for that.
+jw::schema::field jw::schema::optional(const char* name, jw::Value schema);
+
+// {"type":"object","properties":{...}}, plus required when any field is required.
+jw::Value jw::schema::object(std::initializer_list<jw::schema::field> fields);
+
+// {"type":"string","enum":[names]}
+jw::Value jw::schema::enumeration(std::initializer_list<const char*> names);
+
+// {"anyOf":[...]}
+jw::Value jw::schema::any_of(std::initializer_list<jw::Value> branches);
+
+// {"oneOf":[...]}
+jw::Value jw::schema::one_of(std::initializer_list<jw::Value> branches);
+
+// {"allOf":[...]}
+jw::Value jw::schema::all_of(std::initializer_list<jw::Value> branches);
+
+// anyOf of that schema and {"type":"null"}.
+jw::Value jw::schema::nullable(const jw::Value& schema);
+
+// {"$ref":"#/$defs/name"}. ~ and / in name are escaped.
+// origin prepends a document URI: ref("Node", "tree.json") is tree.json#/$defs/Node.
+jw::Value jw::schema::ref(const char* name, const char* origin = nullptr);
+
+// The schema plus $defs built from the name/schema pairs. An empty list returns schema unchanged.
+jw::Value jw::schema::defs(jw::Value schema, std::initializer_list<std::pair<const char*, jw::Value>> definitions);
+
+// Draft 2020-12 schema of a registered type, or of a Converter<T> that defines schema().
+// Only the outermost call sets $schema. Call of<U>() from inside Converter<T>::schema() for another type.
+template <class T> jw::Value jw::schema::of();
+```
+
 ### Reading JSON
 
 ```cpp
