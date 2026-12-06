@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <limits>
 #include <map>
 #include <optional>
@@ -518,6 +519,26 @@ TEST_CASE("primitive conversions, range checks, and type errors")
 	CHECK_THROWS_AS(jw::parse("\"hi\"").get<int>(), jw::type_error);
 	CHECK_THROWS_AS(jw::to_value(std::numeric_limits<double>::quiet_NaN()), jw::error);
 	CHECK_THROWS_AS(jw::to_value(std::numeric_limits<double>::infinity()), jw::error);
+}
+
+TEST_CASE("filesystem paths are native strings")
+{
+	const std::filesystem::path relative = std::filesystem::path("dir") / "file.txt";
+	const auto encoded = jw::to_value(relative);
+	CHECK(encoded.dump() == jw::to_value(relative.string()).dump());
+	CHECK(jw::from_json<std::filesystem::path>(encoded) == relative);
+
+	const std::filesystem::path empty;
+	CHECK(jw::to_value(empty).dump() == R"("")");
+	CHECK(jw::from_json<std::filesystem::path>(jw::to_value(empty)) == empty);
+
+	CHECK_THROWS_AS(jw::parse("1").get<std::filesystem::path>(), jw::type_error);
+
+	std::filesystem::path updated = relative;
+	jw::override_from_json(updated, jw::to_value(std::filesystem::path("other.txt")));
+	CHECK(updated == std::filesystem::path("other.txt"));
+
+	CHECK(jw::schema::of<std::filesystem::path>().get<std::string>("type") == "string");
 }
 
 TEST_CASE("objects: replace, has_key, and operator[]")

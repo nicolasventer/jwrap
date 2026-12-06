@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <initializer_list>
 #include <limits>
 #include <map>
@@ -125,7 +126,7 @@ namespace jw
 
 	template <class T> struct VariantTraits;
 
-	// Encode a C++ value. Built-ins include string, bool, numbers, nullptr, optional, vector, array, C array, map, and vector of pairs.
+	// Encode a C++ value. Built-ins include string, filesystem path, bool, numbers, nullptr, optional, vector, array, C array, map, and vector of pairs.
 	// Registered types and Converter<T> work too.
 	template <class T> Value to_value(const T& value);
 
@@ -784,6 +785,21 @@ namespace jw
 		static Value schema() { return schema::string(); }
 	};
 
+	// Filesystem paths. Native encoding and separators, from path.string().
+	template <> struct Converter<std::filesystem::path>
+	{
+		static Value encode(const std::filesystem::path& value) { return Converter<std::string>::encode(value.string()); }
+
+		static std::filesystem::path decode(const Value& value)
+		{
+			return std::filesystem::path(Converter<std::string>::decode(value));
+		}
+
+		static void override_decode(std::filesystem::path& data, const Value& value) { data = decode(value); }
+
+		static Value schema() { return schema::string(); }
+	};
+
 	// C string pointers
 	template <> struct Converter<const char*>
 	{
@@ -1257,7 +1273,7 @@ namespace jw
 	// Generic conversion entry points
 	// ============================================================
 
-	// Encode a C++ value. Built-ins include string, bool, numbers, nullptr, optional, vector, array, C array, map, and vector of pairs.
+	// Encode a C++ value. Built-ins include string, filesystem path, bool, numbers, nullptr, optional, vector, array, C array, map, and vector of pairs.
 	// Registered types and Converter<T> work too.
 	template <class T> Value to_value(const T& value)
 	{

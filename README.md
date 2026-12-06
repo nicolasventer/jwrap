@@ -9,6 +9,7 @@ jwrap is a **C++ library** that lets you **read and write JSON** and convert bet
 - Parse JSON text into a mutable `jw::Value`, build objects and arrays, and serialize them
 - Typed `get`, `try_get`, `at`, and `set` / `push`, with exceptions for missing keys, type mismatches, and out-of-range numbers
 - `std::optional`: a missing key or JSON null reads as `nullopt`, and an empty optional is omitted from an object
+- `std::filesystem::path` is a JSON string from `path.string()`, using the native encoding and separators
 - `std::vector`, `std::array`, C arrays, `std::map`, and `std::vector<std::pair>`
 - Struct fields registered with `JW_JSON_OBJECT` (up to 32 fields), `JW_JSON_OBJECT_DERIVED` to append a derived struct's fields after one public base, or a custom `jw::Converter`
 - `jw::override_from_json` updates an existing value from the fields that are present. New keys, new vector elements, `$replace`, and a changed variant type use `from_json`
@@ -262,7 +263,7 @@ yyjson_mut_val* value.mut_val() const noexcept;
 // Underlying yyjson_mut_doc* owned by this value. Do not free it.
 yyjson_mut_doc* value.mut_doc() const noexcept;
 
-// Encode a C++ value. Built-ins include string, bool, numbers, nullptr, optional, vector, array, C array, map, and vector of pairs.
+// Encode a C++ value. Built-ins include string, filesystem path, bool, numbers, nullptr, optional, vector, array, C array, map, and vector of pairs.
 // Registered types and Converter<T> work too.
 template <class T> jw::Value jw::to_value(const T& value);
 
