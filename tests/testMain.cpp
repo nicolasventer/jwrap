@@ -289,6 +289,27 @@ namespace jw
 			return SchemaPoint{value.at<int>(0), value.at<int>(1)};
 		}
 
+		static void override_decode(SchemaPoint& point, const Value& value)
+		{
+			if (value.is_object())
+			{
+				if (!value.has_key("$replace") || !value["$replace"].is_bool() || !value["$replace"].get<bool>())
+				{
+					throw type_error("$replace must be true");
+				}
+
+				if (!value.has_key("$value")) throw missing_key("Missing JSON key: $value");
+
+				point = decode(value["$value"]);
+				return;
+			}
+
+			if (!value.is_array() || value.size() > 2) throw type_error("Expected JSON array [x, y]");
+
+			if (value.size() > 0) point.x = value.at<int>(0);
+			if (value.size() > 1) point.y = value.at<int>(1);
+		}
+
 		static Value schema() { return schema::array(schema::integer(), 2, 2); }
 	};
 }
@@ -342,6 +363,24 @@ struct Address
 };
 
 JW_JSON_OBJECT(Address, city, zip)
+
+struct Person
+{
+	std::string name;
+	int age;
+	std::optional<Address> home;
+};
+
+JW_JSON_OBJECT(Person, name, age, home)
+
+struct Spot
+{
+	int x;
+	std::optional<int> y;
+	std::optional<Address> place;
+};
+
+JW_JSON_ARRAY(Spot, x, y, place)
 
 struct LabeledAddress : Address
 {
@@ -1255,4 +1294,151 @@ TEST_CASE("yyjson pointers refer to the owned mutable document")
 	CHECK(root.mut_doc() != nullptr);
 	CHECK(yyjson_mut_is_obj(root.mut_val()));
 	CHECK(yyjson_mut_doc_get_root(root.mut_doc()) == root.mut_val());
+}
+
+template <class T> void check_override(const char* data, const char* patch, const char* result)
+{
+	T value = jw::from_json<T>(jw::parse(data));
+	jw::override_from_json(value, jw::parse(patch));
+	CHECK(jw::to_value(value).dump() == result);
+}
+
+template <class T, class Error> void check_override_throws(const char* data, const char* patch)
+{
+	T value = jw::from_json<T>(jw::parse(data));
+	CHECK_THROWS_AS(jw::override_from_json(value, jw::parse(patch)), Error);
+}
+
+TEST_CASE("override_from_json merges existing values")
+{
+	check_override<Person>(R"({"name":"Ada","age":30,"home":{"city":"Singapore","zip":1}})",
+		R"({"age":31,"home":{"city":"Tokyo"}})",
+		R"({"name":"Ada","age":31,"home":{"city":"Tokyo","zip":1}})");
+	check_override<Person>(R"({"name":"Ada","age":30,"home":{"city":"Singapore","zip":1}})",
+		R"({"extra":true,"age":31})",
+		R"({"name":"Ada","age":31,"home":{"city":"Singapore","zip":1}})");
+	check_override<LabeledAddress>(R"({"city":"Singapore","zip":1,"label":"home"})",
+		R"({"zip":9})",
+		R"({"city":"Singapore","zip":9,"label":"home"})");
+
+	check_override<Person>(R"({"name":"Ada","age":30,"home":{"city":"Singapore","zip":1}})",
+		R"({"name":"Bea"})",
+		R"({"name":"Bea","age":30,"home":{"city":"Singapore","zip":1}})");
+	check_override<Person>(R"({"name":"Ada","age":30,"home":{"city":"Singapore","zip":1}})",
+		R"({"home":null})",
+		R"({"name":"Ada","age":30})");
+	check_override<Person>(R"({"name":"Ada","age":30,"home":{"city":"Singapore","zip":1}})",
+		R"({"home":{"zip":9}})",
+		R"({"name":"Ada","age":30,"home":{"city":"Singapore","zip":9}})");
+	check_override_throws<Person, jw::missing_key>(R"({"name":"Ada","age":30})", R"({"home":{"city":"Oslo"}})");
+	check_override<Person>(R"({"name":"Ada","age":30})",
+		R"({"home":{"city":"Oslo","zip":3}})",
+		R"({"name":"Ada","age":30,"home":{"city":"Oslo","zip":3}})");
+
+	check_override<std::vector<Address>>(R"([{"city":"Singapore","zip":1},{"city":"Tokyo","zip":2}])",
+		R"([{"zip":9}])",
+		R"([{"city":"Singapore","zip":9},{"city":"Tokyo","zip":2}])");
+	check_override<std::vector<Address>>(R"([{"city":"Singapore","zip":1}])",
+		R"([{"city":"Singapore"},{"city":"Oslo","zip":3}])",
+		R"([{"city":"Singapore","zip":1},{"city":"Oslo","zip":3}])");
+	check_override_throws<std::vector<Address>, jw::missing_key>(R"([{"city":"Singapore","zip":1}])",
+		R"([{"city":"Singapore"},{"city":"Oslo"}])");
+	check_override<std::vector<int>>("[10,20,30]", "[null,5]", "[5,30]");
+	check_override<std::vector<int>>("[10,20]", "[null,null]", "[]");
+	check_override<std::vector<int>>("[10,20]", "[10,20,null]", "[10,20]");
+	check_override<std::vector<std::optional<int>>>("[1,2]", "[null]", "[2]");
+
+	std::vector<bool> flags{true, false, true};
+	jw::override_from_json(flags, jw::parse("[null,false]"));
+	CHECK(flags.size() == 2);
+	CHECK(flags[0] == false);
+	CHECK(flags[1] == true);
+
+	check_override<std::array<int, 3>>("[1,2,3]", "[9]", "[9,2,3]");
+	check_override_throws<std::array<int, 2>, jw::type_error>("[1,2]", "[9,8,7]");
+	check_override<std::array<std::optional<int>, 3>>("[1,2,3]", "[null,9]", "[null,9,3]");
+	check_override_throws<std::array<int, 2>, jw::type_error>("[1,2]", "[null]");
+
+	check_override<Spot>(R"([1,2,{"city":"Singapore","zip":1}])",
+		"[9]",
+		R"([9,2,{"city":"Singapore","zip":1}])");
+	check_override<Spot>(R"([1,2,{"city":"Singapore","zip":1}])",
+		"[1,null]",
+		R"([1,null,{"city":"Singapore","zip":1}])");
+	check_override_throws<Spot, jw::type_error>(R"([1,2,{"city":"Singapore","zip":1}])", "[null]");
+	check_override_throws<Spot, jw::missing_key>("[1,null,null]", R"([1,null,{"city":"Oslo"}])");
+	check_override<Spot>("[1,null,null]",
+		R"([1,null,{"city":"Oslo","zip":3}])",
+		R"([1,null,{"city":"Oslo","zip":3}])");
+
+	using AddressMap = std::map<std::string, Address>;
+	check_override<AddressMap>(R"({"home":{"city":"Singapore","zip":1},"work":{"city":"Tokyo","zip":2}})",
+		R"({"home":{"zip":9}})",
+		R"({"home":{"city":"Singapore","zip":9},"work":{"city":"Tokyo","zip":2}})");
+	check_override<AddressMap>(R"({"home":{"city":"Singapore","zip":1},"work":{"city":"Tokyo","zip":2}})",
+		R"({"other":{"city":"Oslo","zip":3}})",
+		R"({"home":{"city":"Singapore","zip":1},"other":{"city":"Oslo","zip":3},"work":{"city":"Tokyo","zip":2}})");
+	check_override_throws<AddressMap, jw::missing_key>(
+		R"({"home":{"city":"Singapore","zip":1},"work":{"city":"Tokyo","zip":2}})", R"({"other":{"city":"Oslo"}})");
+	check_override<AddressMap>(R"({"home":{"city":"Singapore","zip":1},"work":{"city":"Tokyo","zip":2}})",
+		R"({"work":null})",
+		R"({"home":{"city":"Singapore","zip":1}})");
+
+	using AddressPairs = std::vector<std::pair<std::string, Address>>;
+	check_override<AddressPairs>(R"({"b":{"city":"Singapore","zip":1},"a":{"city":"Tokyo","zip":2}})",
+		R"({"b":{"zip":9},"a":null,"c":{"city":"Oslo","zip":3}})",
+		R"({"b":{"city":"Singapore","zip":9},"c":{"city":"Oslo","zip":3}})");
+
+	int age = 30;
+	jw::override_from_json(age, jw::parse("31"));
+	CHECK(age == 31);
+
+	Status status = Status::Ok;
+	jw::override_from_json(status, jw::parse(R"("Error")"));
+	CHECK(status == Status::Error);
+
+	jw::Value stored = jw::parse(R"({"a":1})");
+	jw::override_from_json(stored, jw::parse(R"({"b":2})"));
+	CHECK(stored.dump() == R"({"b":2})");
+
+	Shape shape = jw::from_json<Shape>(jw::parse(R"({"type":"circle","radius":1.5})"));
+	jw::override_from_json(shape, jw::parse(R"({"radius":2})"));
+	REQUIRE(std::holds_alternative<Circle>(shape));
+	CHECK(std::get<Circle>(shape).radius == doctest::Approx(2));
+	shape = jw::from_json<Shape>(jw::parse(R"({"type":"circle","radius":1.5})"));
+	CHECK_THROWS_AS(jw::override_from_json(shape, jw::parse(R"({"type":"rect","w":2})")), jw::missing_key);
+	jw::override_from_json(shape, jw::parse(R"({"type":"rect","w":2,"h":3})"));
+	REQUIRE(std::holds_alternative<Rect>(shape));
+	CHECK(std::get<Rect>(shape).w == doctest::Approx(2));
+	CHECK(std::get<Rect>(shape).h == doctest::Approx(3));
+
+	ShapeKey keyed = jw::from_json<ShapeKey>(jw::parse(R"({"circle":{"radius":1.5}})"));
+	jw::override_from_json(keyed, jw::parse(R"({"circle":{"radius":2}})"));
+	REQUIRE(std::holds_alternative<KeyCircle>(keyed));
+	CHECK(std::get<KeyCircle>(keyed).radius == doctest::Approx(2));
+	keyed = jw::from_json<ShapeKey>(jw::parse(R"({"circle":{"radius":1.5}})"));
+	CHECK_THROWS_AS(jw::override_from_json(keyed, jw::parse(R"({"rect":{"w":2}})")), jw::missing_key);
+	jw::override_from_json(keyed, jw::parse(R"({"rect":{"w":2,"h":3}})"));
+	REQUIRE(std::holds_alternative<KeyRect>(keyed));
+	CHECK(std::get<KeyRect>(keyed).w == doctest::Approx(2));
+	CHECK(std::get<KeyRect>(keyed).h == doctest::Approx(3));
+	keyed = jw::from_json<ShapeKey>(jw::parse(R"({"circle":{"radius":1.5}})"));
+	CHECK_THROWS_AS(
+		jw::override_from_json(keyed, jw::parse(R"({"circle":{"radius":2},"rect":{"w":1,"h":1}})")), jw::type_error);
+
+	check_override<Address>(R"({"city":"Singapore","zip":1})",
+		R"({"$replace":true,"city":"Tokyo","zip":9})",
+		R"({"city":"Tokyo","zip":9})");
+	check_override_throws<Address, jw::missing_key>(R"({"city":"Singapore","zip":1})",
+		R"({"$replace":true,"city":"Tokyo"})");
+	check_override<std::vector<Address>>(R"([{"city":"Singapore","zip":1},{"city":"Tokyo","zip":2}])",
+		R"({"$replace":true,"$value":[{"city":"Oslo","zip":3}]})",
+		R"([{"city":"Oslo","zip":3}])");
+	check_override_throws<std::vector<Address>, jw::missing_key>(
+		R"([{"city":"Singapore","zip":1},{"city":"Tokyo","zip":2}])", R"({"$replace":true})");
+	check_override_throws<Address, jw::type_error>(R"({"city":"Singapore","zip":1})",
+		R"({"$replace":false,"city":"Tokyo","zip":1})");
+
+	check_override<SchemaPoint>("[1,2]", "[9]", "[9,2]");
+	check_override<SchemaPoint>("[1,2]", R"({"$replace":true,"$value":[3,4]})", "[3,4]");
 }

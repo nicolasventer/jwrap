@@ -129,11 +129,21 @@ namespace jw
 
 	template <class T> T from_json(const Value& value);
 
+	template <class T> void override_from_json(T& data, const Value& value);
+
 	namespace detail
 	{
 
 		template <class T, class Tuple, std::size_t... I>
 		Value schema_from_array(const Tuple& fields, std::index_sequence<I...> indices);
+
+		inline Value without_key(const Value& value, const char* key);
+
+		inline bool requests_replace(const Value& value);
+
+		template <class T> bool take_object_replace(T& data, const Value& value);
+
+		template <class T> bool take_array_replace(T& data, const Value& value);
 
 	} // namespace detail
 
@@ -191,6 +201,8 @@ namespace jw
 
 		template <class T, class Tuple, std::size_t... I>
 		friend Value detail::schema_from_array(const Tuple& fields, std::index_sequence<I...> indices);
+
+		friend Value detail::without_key(const Value& value, const char* key);
 
 	public:
 		Value(const Value&) = default;
@@ -719,6 +731,8 @@ namespace jw
 			return std::string(yyjson_mut_get_str(value.root_), yyjson_mut_get_len(value.root_));
 		}
 
+		static void override_decode(std::string& data, const Value& value) { data = decode(value); }
+
 		static Value schema() { return schema::string(); }
 	};
 
@@ -755,6 +769,8 @@ namespace jw
 
 			return yyjson_mut_get_bool(value.root_);
 		}
+
+		static void override_decode(bool& data, const Value& value) { data = decode(value); }
 
 		static Value schema() { return schema::boolean(); }
 	};
@@ -841,6 +857,8 @@ namespace jw
 			return static_cast<T>(n);
 		}
 
+		static void override_decode(T& data, const Value& value) { data = decode(value); }
+
 		static Value schema() { return schema::integer(); }
 	};
 
@@ -876,6 +894,8 @@ namespace jw
 			return static_cast<T>(n);
 		}
 
+		static void override_decode(T& data, const Value& value) { data = decode(value); }
+
 		static Value schema() { return schema::number(); }
 	};
 
@@ -891,6 +911,8 @@ namespace jw
 			return nullptr;
 		}
 
+		static void override_decode(std::nullptr_t& data, const Value& value) { data = decode(value); }
+
 		static Value schema() { return schema::null(); }
 	};
 
@@ -900,6 +922,8 @@ namespace jw
 		static Value encode(const Value& value) { return value; }
 
 		static Value decode(const Value& value) { return value; }
+
+		static void override_decode(Value& data, const Value& value) { data = decode(value); }
 
 		// Any JSON instance.
 		static Value schema() { return schema::any(); }
@@ -929,6 +953,51 @@ namespace jw
 			return result;
 		}
 
+		// Null removes the element at that original index. A null past the original
+		// end is ignored. Indexes refer to positions from before those removals.
+		static void override_decode(std::vector<T>& data, const Value& value)
+		{
+			if (detail::take_array_replace(data, value)) return;
+
+			if (!value.is_array()) throw type_error("Expected JSON array");
+
+			const std::size_t original = data.size();
+			std::vector<std::size_t> erase_at;
+
+			for (std::size_t index = 0; index < value.size(); ++index)
+			{
+				const Value item = value[index];
+
+				if (item.is_null())
+				{
+					if (index < original) erase_at.push_back(index);
+					continue;
+				}
+
+				if (index < original)
+				{
+					if constexpr (std::is_same_v<T, bool>)
+					{
+						const bool decoded = from_json<bool>(item);
+						data[index] = decoded;
+					}
+					else
+					{
+						override_from_json(data[index], item);
+					}
+				}
+				else
+				{
+					data.push_back(from_json<T>(item));
+				}
+			}
+
+			for (std::size_t index = erase_at.size(); index > 0; --index)
+			{
+				data.erase(data.begin() + static_cast<std::ptrdiff_t>(erase_at[index - 1]));
+			}
+		}
+
 		static Value schema() { return schema::array(detail::schema_of<T>()); }
 	};
 
@@ -948,6 +1017,23 @@ namespace jw
 			if (value.is_null()) return std::nullopt;
 
 			return from_json<T>(value);
+		}
+
+		static void override_decode(std::optional<T>& data, const Value& value)
+		{
+			if (value.is_null())
+			{
+				data = std::nullopt;
+				return;
+			}
+
+			if (!data.has_value())
+			{
+				data = from_json<T>(value);
+				return;
+			}
+
+			override_from_json(*data, value);
 		}
 
 		static Value schema() { return schema::nullable(detail::schema_of<T>()); }
@@ -987,6 +1073,28 @@ namespace jw
 			return result;
 		}
 
+		static void override_decode(std::map<K, V>& data, const Value& value)
+		{
+			if (!value.is_object()) throw type_error("Expected JSON object");
+
+			if (detail::take_object_replace(data, value)) return;
+
+			value.for_each_member([&](Value key, Value item) {
+				K decoded = from_json<K>(key);
+
+				if (item.is_null())
+				{
+					data.erase(decoded);
+					return;
+				}
+
+				auto found = data.find(decoded);
+
+				if (found == data.end()) data.emplace(std::move(decoded), from_json<V>(item));
+				else override_from_json(found->second, item);
+			});
+		}
+
 		static Value schema() { return schema::map(detail::schema_of<V>()); }
 	};
 
@@ -1009,6 +1117,32 @@ namespace jw
 			result.reserve(value.size());
 			value.for_each_member([&](Value key, Value item) { result.emplace_back(from_json<K>(key), from_json<V>(item)); });
 			return result;
+		}
+
+		static void override_decode(std::vector<std::pair<K, V>>& data, const Value& value)
+		{
+			if (!value.is_object()) throw type_error("Expected JSON object");
+
+			if (detail::take_object_replace(data, value)) return;
+
+			value.for_each_member([&](Value key, Value item) {
+				K decoded = from_json<K>(key);
+				auto found = data.begin();
+
+				for (; found != data.end(); ++found)
+				{
+					if (found->first == decoded) break;
+				}
+
+				if (item.is_null())
+				{
+					if (found != data.end()) data.erase(found);
+					return;
+				}
+
+				if (found == data.end()) data.emplace_back(std::move(decoded), from_json<V>(item));
+				else override_from_json(found->second, item);
+			});
 		}
 
 		static Value schema() { return schema::map(detail::schema_of<V>()); }
@@ -1034,6 +1168,23 @@ namespace jw
 			for (std::size_t i = 0; i < N; ++i) result[i] = value.at<T>(i);
 
 			return result;
+		}
+
+		static void override_decode(std::array<T, N>& data, const Value& value)
+		{
+			if (detail::take_array_replace(data, value)) return;
+
+			if (!value.is_array()) throw type_error("Expected JSON array");
+
+			if (value.size() > N) throw type_error("Expected JSON array of the requested length");
+
+			for (std::size_t index = 0; index < value.size(); ++index)
+			{
+				const Value item = value[index];
+
+				if (item.is_null()) data[index] = from_json<T>(item);
+				else override_from_json(data[index], item);
+			}
 		}
 
 		static Value schema() { return schema::array(detail::schema_of<T>(), N, N); }
@@ -1065,6 +1216,74 @@ namespace jw
 	}
 
 	template <class T> T from_json(const Value& value) { return Converter<T>::decode(value); }
+
+	namespace detail
+	{
+
+		inline Value without_key(const Value& value, const char* key)
+		{
+			Value result = Value::object();
+
+			value.for_each_member([&](Value member_key, Value item) {
+				const std::string name = from_json<std::string>(member_key);
+
+				if (name != key) result.set(name, item);
+			});
+
+			return result;
+		}
+
+		inline bool requests_replace(const Value& value)
+		{
+			if (!value.is_object() || !value.has_key("$replace")) return false;
+
+			const Value flag = value["$replace"];
+
+			if (!flag.is_bool() || !flag.get<bool>()) throw type_error("$replace must be true");
+
+			return true;
+		}
+
+		template <class T> bool take_object_replace(T& data, const Value& value)
+		{
+			if (!requests_replace(value)) return false;
+
+			data = from_json<T>(without_key(value, "$replace"));
+			return true;
+		}
+
+		template <class T> bool take_array_replace(T& data, const Value& value)
+		{
+			if (!value.is_object()) return false;
+
+			if (!requests_replace(value)) throw type_error("Expected JSON array");
+
+			if (!value.has_key("$value")) throw missing_key("Missing JSON key: $value");
+
+			data = from_json<T>(value["$value"]);
+			return true;
+		}
+
+		template <class T, class = void> struct converter_has_override_decode : std::false_type
+		{
+		};
+
+		template <class T>
+		struct converter_has_override_decode<T,
+			std::void_t<decltype(Converter<T>::override_decode(std::declval<T&>(), std::declval<const Value&>()))>>
+			: std::true_type
+		{
+		};
+
+	} // namespace detail
+
+	template <class T> void override_from_json(T& data, const Value& value)
+	{
+		static_assert(detail::converter_has_override_decode<T>::value,
+			"No jw::Converter<T>::override_decode. Custom converters must implement override_decode.");
+
+		Converter<T>::override_decode(data, value);
+	}
 
 	inline Value object() { return Value::object(); }
 
@@ -1147,6 +1366,22 @@ namespace jw
 		return result;
 	}
 
+	// Update only the registered fields that are present.
+	template <class T, class Tuple, std::size_t... I>
+	void override_struct_fields(T& result, const Value& value, const Tuple& fields, std::index_sequence<I...> /* indices */)
+	{
+		if (!value.is_object()) throw type_error("Expected JSON object for registered struct");
+
+		if (detail::take_object_replace(result, value)) return;
+
+		(([&] {
+			if (!value.has_key(std::get<I>(fields).first)) return;
+
+			override_from_json(result.*(std::get<I>(fields).second), value[std::get<I>(fields).first]);
+		}()),
+			...);
+	}
+
 	// Registered struct converter.
 	template <class T> struct Converter<T, std::enable_if_t<has_struct_traits<T>::value>>
 	{
@@ -1165,6 +1400,13 @@ namespace jw
 			constexpr std::size_t count = std::tuple_size_v<decltype(StructTraits<T>::fields())>;
 
 			return decode_struct_fields<T>(value, StructTraits<T>::fields(), std::make_index_sequence<count>{});
+		}
+
+		static void override_decode(T& data, const Value& value)
+		{
+			constexpr std::size_t count = std::tuple_size_v<decltype(StructTraits<T>::fields())>;
+
+			override_struct_fields(data, value, StructTraits<T>::fields(), std::make_index_sequence<count>{});
 		}
 
 		static Value schema()
@@ -1236,6 +1478,37 @@ namespace jw
 		return result;
 	}
 
+	// Update provided positions. A shorter patch keeps the tail. Null is decoded with from_json.
+	template <class T, class Tuple, std::size_t... I>
+	void override_array_fields(T& result, const Value& value, const Tuple& fields, std::index_sequence<I...> /* indices */)
+	{
+		if (detail::take_array_replace(result, value)) return;
+
+		if (!value.is_array()) throw type_error("Expected JSON array for registered tuple");
+
+		constexpr std::size_t count = sizeof...(I);
+
+		if (value.size() > count) throw type_error("JSON array length is outside the registered range");
+
+		std::size_t index = 0;
+
+		(([&] {
+			using Field = std::remove_cv_t<
+				std::remove_reference_t<decltype(result.*(std::get<I>(fields).second))>>;
+
+			if (index < value.size())
+			{
+				const Value item = value[index];
+
+				if (item.is_null()) result.*(std::get<I>(fields).second) = from_json<Field>(item);
+				else override_from_json(result.*(std::get<I>(fields).second), item);
+			}
+
+			++index;
+		}()),
+			...);
+	}
+
 	// Registered tuple converter.
 	template <class T> struct Converter<T, std::enable_if_t<has_array_traits<T>::value>>
 	{
@@ -1254,6 +1527,13 @@ namespace jw
 			constexpr std::size_t count = std::tuple_size_v<decltype(ArrayTraits<T>::fields())>;
 
 			return decode_array_fields<T>(value, ArrayTraits<T>::fields(), std::make_index_sequence<count>{});
+		}
+
+		static void override_decode(T& data, const Value& value)
+		{
+			constexpr std::size_t count = std::tuple_size_v<decltype(ArrayTraits<T>::fields())>;
+
+			override_array_fields(data, value, ArrayTraits<T>::fields(), std::make_index_sequence<count>{});
 		}
 
 		static Value schema()
@@ -1291,6 +1571,8 @@ namespace jw
 
 			throw type_error("Unknown enum name");
 		}
+
+		static void override_decode(T& data, const Value& value) { data = decode(value); }
 
 		static Value schema()
 		{
@@ -1433,6 +1715,57 @@ namespace jw
 			if (value.size() != 1) throw type_error("Expected a single-key JSON object for variant");
 
 			return detail::decode_variant_key<T, 0>(value);
+		}
+
+		static void override_decode(T& data, const Value& value)
+		{
+			if (!value.is_object()) throw type_error("Expected JSON object for variant");
+
+			if (detail::take_object_replace(data, value)) return;
+
+			if (data.valueless_by_exception())
+			{
+				data = from_json<T>(value);
+				return;
+			}
+
+			if constexpr (variant_has_tag<T>::value)
+			{
+				const char* tag_name = VariantTraits<T>::tag();
+
+				if (value.has_key(tag_name))
+				{
+					const std::string tag = value.get<std::string>(tag_name);
+
+					if (tag != alternative_names[data.index()])
+					{
+						data = from_json<T>(value);
+						return;
+					}
+				}
+
+				variant_type& base = data;
+				std::visit([&](auto& alternative) { override_from_json(alternative, value); }, base);
+				return;
+			}
+
+			if (value.size() != 1) throw type_error("Expected a single-key JSON object for variant");
+
+			std::string key_name;
+			Value payload;
+			value.for_each_member([&](Value key, Value item) {
+				key_name = from_json<std::string>(key);
+				payload = item;
+			});
+
+			if (key_name == alternative_names[data.index()])
+			{
+				variant_type& base = data;
+				std::visit([&](auto& alternative) { override_from_json(alternative, payload); }, base);
+				return;
+			}
+
+			data = from_json<T>(value);
 		}
 
 		static Value schema()

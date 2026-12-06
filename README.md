@@ -11,6 +11,7 @@ jwrap is a **C++ library** that lets you **read and write JSON** and convert bet
 - `std::optional`: a missing key or JSON null reads as `nullopt`, and an empty optional is omitted from an object
 - `std::vector`, `std::array`, C arrays, `std::map`, and `std::vector<std::pair>`
 - Struct fields registered with `JW_JSON_OBJECT` (up to 32 fields), `JW_JSON_OBJECT_DERIVED` to append a derived struct's fields after one public base, or a custom `jw::Converter`
+- `jw::override_from_json` updates an existing value from the fields that are present. New keys, new vector elements, `$replace`, and a changed variant type use `from_json`
 - Tuple fields registered with `JW_JSON_ARRAY` (up to 32 fields), or `JW_JSON_ARRAY_DERIVED` to append a derived tuple's positions after one public base. The minimum length runs through the last field that is not `std::optional`, and each position is labeled with `description`
 - Enums registered with `JW_JSON_ENUM` (up to 32 enumerators), read and written as JSON strings
 - `std::variant` registered with `JW_JSON_VARIANT_TAG` (a field value selects the alternative) or `JW_JSON_VARIANT_KEY` (a single key selects it), up to 32 alternatives. The type is a using-alias or a class that publicly inherits `std::variant`
@@ -229,6 +230,98 @@ root["raw"].read_to(destination);
 
 Object keys must encode as JSON strings. A `std::map` is ordered by key. A `std::vector<std::pair>` keeps insertion order. `std::array` and `read_to` throw when the JSON array length does not match.
 
+### Partial override
+
+`jw::override_from_json(data, value)` updates an existing value. Omitted fields and elements stay as they are. A new object key, a new `std::vector` element, `$replace: true`, or a variant whose alternative changes is read with `from_json`, so every required field must be present.
+
+On an object, `{"$replace": true, ...}` replaces the value after the `$replace` key is removed. On an array, `{"$replace": true, "$value": [...]}` replaces it from `$value`. `$replace` must be JSON `true`.
+
+JSON null clears an optional, a map entry, or a `std::vector<std::pair>` entry. On a `std::vector`, null removes the element at that original index. A null past the original end does nothing. On a `std::array` or a `JW_JSON_ARRAY` tuple, null is decoded with `from_json` and the slot stays.
+
+A custom `jw::Converter` implements `static void override_decode(T& data, const Value& value)`.
+
+<details>
+<summary>Override examples</summary>
+
+```cpp
+struct Address { std::string city; int zip; };
+JW_JSON_OBJECT(Address, city, zip)
+
+struct Person {
+    std::string name;
+    int age;
+    std::optional<Address> home;
+};
+JW_JSON_OBJECT(Person, name, age, home)
+
+struct LabeledAddress : Address { std::string label; };
+JW_JSON_OBJECT_DERIVED(LabeledAddress, Address, label)
+
+struct Point { int x; std::optional<int> y; std::optional<Address> place; };
+JW_JSON_ARRAY(Point, x, y, place)
+
+struct Circle { double radius; };
+struct Rect { double w; double h; };
+JW_JSON_OBJECT(Circle, radius)
+JW_JSON_OBJECT(Rect, w, h)
+using Shape = std::variant<Circle, Rect>;
+JW_JSON_VARIANT_TAG(Shape, type, circle, rect)
+using ShapeKey = std::variant<Circle, Rect>;
+JW_JSON_VARIANT_KEY(ShapeKey, circle, rect)
+```
+
+The custom-point rows use the `[x, y]` converter below, not this tuple `Point`.
+
+| Case | Data | Patch | Result |
+| --- | --- | --- | --- |
+| Object, provided fields only | `{"name":"Ada","age":30,"home":{"city":"Singapore","zip":1}}` | `{"age":31,"home":{"city":"Tokyo"}}` | `{"name":"Ada","age":31,"home":{"city":"Tokyo","zip":1}}` |
+| Object, unknown key | `{"name":"Ada","age":30,"home":{"city":"Singapore","zip":1}}` | `{"extra":true,"age":31}` | `{"name":"Ada","age":31,"home":{"city":"Singapore","zip":1}}` |
+| Derived object | `{"city":"Singapore","zip":1,"label":"home"}` | `{"zip":9}` | `{"city":"Singapore","zip":9,"label":"home"}` |
+| Optional omitted | `{"name":"Ada","age":30,"home":{"city":"Singapore","zip":1}}` | `{"name":"Bea"}` | `{"name":"Bea","age":30,"home":{"city":"Singapore","zip":1}}` |
+| Optional removed | `{"name":"Ada","age":30,"home":{"city":"Singapore","zip":1}}` | `{"home":null}` | `{"name":"Ada","age":30}` |
+| Optional merged | `{"name":"Ada","age":30,"home":{"city":"Singapore","zip":1}}` | `{"home":{"zip":9}}` | `{"name":"Ada","age":30,"home":{"city":"Singapore","zip":9}}` |
+| Optional added, incomplete | `{"name":"Ada","age":30}` | `{"home":{"city":"Oslo"}}` | `missing_key` for `zip` |
+| Optional added, complete | `{"name":"Ada","age":30}` | `{"home":{"city":"Oslo","zip":3}}` | `{"name":"Ada","age":30,"home":{"city":"Oslo","zip":3}}` |
+| Vector, merge and keep the tail | `[{"city":"Singapore","zip":1},{"city":"Tokyo","zip":2}]` | `[{"zip":9}]` | `[{"city":"Singapore","zip":9},{"city":"Tokyo","zip":2}]` |
+| Vector, append | `[{"city":"Singapore","zip":1}]` | `[{"city":"Singapore"},{"city":"Oslo","zip":3}]` | `[{"city":"Singapore","zip":1},{"city":"Oslo","zip":3}]` |
+| Vector, incomplete append | `[{"city":"Singapore","zip":1}]` | `[{"city":"Singapore"},{"city":"Oslo"}]` | `missing_key` for `zip` |
+| Vector, null removes the original index | `[10,20,30]` | `[null,5]` | `[5,30]` |
+| Vector, nulls clear existing slots | `[10,20]` | `[null,null]` | `[]` |
+| Vector, null past the original end | `[10,20]` | `[10,20,null]` | `[10,20]` |
+| `std::array<int,3>`, keep the tail | `[1,2,3]` | `[9]` | `[9,2,3]` |
+| `std::array<int,2>`, too long | `[1,2]` | `[9,8,7]` | `type_error` |
+| `std::array<optional<int>,3>`, null | `[1,2,3]` | `[null,9]` | `[null,9,3]` |
+| `std::array<int,2>`, null | `[1,2]` | `[null]` | `type_error` |
+| Tuple, keep the tail | `[1,2,{"city":"Singapore","zip":1}]` | `[9]` | `[9,2,{"city":"Singapore","zip":1}]` |
+| Tuple, null on an optional slot | `[1,2,{"city":"Singapore","zip":1}]` | `[1,null]` | `[1,null,{"city":"Singapore","zip":1}]` |
+| Tuple, null on a required slot | `[1,2,{"city":"Singapore","zip":1}]` | `[null]` | `type_error` |
+| Tuple, fill an empty optional, incomplete | `[1,null,null]` | `[1,null,{"city":"Oslo"}]` | `missing_key` for `zip` |
+| Tuple, fill an empty optional | `[1,null,null]` | `[1,null,{"city":"Oslo","zip":3}]` | `[1,null,{"city":"Oslo","zip":3}]` |
+| Map, update an existing value | `{"home":{"city":"Singapore","zip":1},"work":{"city":"Tokyo","zip":2}}` | `{"home":{"zip":9}}` | `{"home":{"city":"Singapore","zip":9},"work":{"city":"Tokyo","zip":2}}` |
+| Map, add a key | `{"home":{"city":"Singapore","zip":1},"work":{"city":"Tokyo","zip":2}}` | `{"other":{"city":"Oslo","zip":3}}` | `{"home":{"city":"Singapore","zip":1},"other":{"city":"Oslo","zip":3},"work":{"city":"Tokyo","zip":2}}` |
+| Map, add a key, incomplete | `{"home":{"city":"Singapore","zip":1},"work":{"city":"Tokyo","zip":2}}` | `{"other":{"city":"Oslo"}}` | `missing_key` for `zip` |
+| Map, null removes a key | `{"home":{"city":"Singapore","zip":1},"work":{"city":"Tokyo","zip":2}}` | `{"work":null}` | `{"home":{"city":"Singapore","zip":1}}` |
+| Pairs, update, remove, and append | `{"b":{"city":"Singapore","zip":1},"a":{"city":"Tokyo","zip":2}}` | `{"b":{"zip":9},"a":null,"c":{"city":"Oslo","zip":3}}` | `{"b":{"city":"Singapore","zip":9},"c":{"city":"Oslo","zip":3}}` |
+| Scalar | `30` | `31` | `31` |
+| Enum | `"Ok"` | `"Error"` | `"Error"` |
+| `Value` | `{"a":1}` | `{"b":2}` | `{"b":2}` |
+| Tag variant, same alternative | `{"type":"circle","radius":1.5}` | `{"radius":2}` | `{"type":"circle","radius":2}` |
+| Tag variant, type change, incomplete | `{"type":"circle","radius":1.5}` | `{"type":"rect","w":2}` | `missing_key` for `h` |
+| Tag variant, type change | `{"type":"circle","radius":1.5}` | `{"type":"rect","w":2,"h":3}` | `{"type":"rect","w":2,"h":3}` |
+| Key variant, same alternative | `{"circle":{"radius":1.5}}` | `{"circle":{"radius":2}}` | `{"circle":{"radius":2}}` |
+| Key variant, type change, incomplete | `{"circle":{"radius":1.5}}` | `{"rect":{"w":2}}` | `missing_key` for `h` |
+| Key variant, type change | `{"circle":{"radius":1.5}}` | `{"rect":{"w":2,"h":3}}` | `{"rect":{"w":2,"h":3}}` |
+| Key variant, two keys | `{"circle":{"radius":1.5}}` | `{"circle":{"radius":2},"rect":{"w":1,"h":1}}` | `type_error` |
+| Object `$replace` | `{"city":"Singapore","zip":1}` | `{"$replace":true,"city":"Tokyo","zip":9}` | `{"city":"Tokyo","zip":9}` |
+| Object `$replace`, missing a required field | `{"city":"Singapore","zip":1}` | `{"$replace":true,"city":"Tokyo"}` | `missing_key` for `zip` |
+| Array `$replace` | `[{"city":"Singapore","zip":1},{"city":"Tokyo","zip":2}]` | `{"$replace":true,"$value":[{"city":"Oslo","zip":3}]}` | `[{"city":"Oslo","zip":3}]` |
+| Array `$replace`, missing `$value` | `[{"city":"Singapore","zip":1},{"city":"Tokyo","zip":2}]` | `{"$replace":true}` | `missing_key` for `$value` |
+| `$replace` not true | `{"city":"Singapore","zip":1}` | `{"$replace":false,"city":"Tokyo","zip":1}` | `type_error` |
+| Custom point `[x,y]`, partial | `[1,2]` | `[9]` | `[9,2]` |
+| Custom point `[x,y]`, `$replace` | `[1,2]` | `{"$replace":true,"$value":[3,4]}` | `[3,4]` |
+
+</details>
+
 ### Custom types
 
 `JW_JSON_OBJECT` is invoked at global scope and accepts up to 32 fields. A `std::optional` field is omitted when empty.
@@ -338,7 +431,7 @@ JW_JSON_VARIANT_KEY(Place, address, point)
 
 Specialize `jw::VariantTraits<T>` for more than 32 alternatives, or for a name that is not an identifier. `names()` returns the JSON names in alternative order. Tag mode also defines `tag()` as the discriminator field name. Key mode omits `tag()`.
 
-For a type these macros do not cover, specialize `jw::Converter<T>` with `encode`, `decode`, and `schema`.
+For a type these macros do not cover, specialize `jw::Converter<T>` with `encode`, `decode`, `override_decode`, and `schema`.
 
 ### Custom converter
 
@@ -374,6 +467,27 @@ namespace jw
 			if (!value.is_array() || value.size() != 2) throw type_error("Expected JSON array [x, y]");
 
 			return Point{value.at<int>(0), value.at<int>(1)};
+		}
+
+		static void override_decode(Point& point, const Value& value)
+		{
+			if (value.is_object())
+			{
+				if (!value.has_key("$replace") || !value["$replace"].is_bool() || !value["$replace"].get<bool>())
+				{
+					throw type_error("$replace must be true");
+				}
+
+				if (!value.has_key("$value")) throw missing_key("Missing JSON key: $value");
+
+				point = decode(value["$value"]);
+				return;
+			}
+
+			if (!value.is_array() || value.size() > 2) throw type_error("Expected JSON array [x, y]");
+
+			if (value.size() > 0) point.x = value.at<int>(0);
+			if (value.size() > 1) point.y = value.at<int>(1);
 		}
 
 		static Value schema() { return schema::array(schema::integer(), 2, 2); }

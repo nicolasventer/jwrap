@@ -27,6 +27,27 @@ namespace jw
 			return Point{value.at<int>(0), value.at<int>(1)};
 		}
 
+		static void override_decode(Point& point, const Value& value)
+		{
+			if (value.is_object())
+			{
+				if (!value.has_key("$replace") || !value["$replace"].is_bool() || !value["$replace"].get<bool>())
+				{
+					throw type_error("$replace must be true");
+				}
+
+				if (!value.has_key("$value")) throw missing_key("Missing JSON key: $value");
+
+				point = decode(value["$value"]);
+				return;
+			}
+
+			if (!value.is_array() || value.size() > 2) throw type_error("Expected JSON array [x, y]");
+
+			if (value.size() > 0) point.x = value.at<int>(0);
+			if (value.size() > 1) point.y = value.at<int>(1);
+		}
+
 		static Value schema() { return schema::array(schema::integer(), 2, 2); }
 	};
 }
