@@ -1631,7 +1631,8 @@ namespace jw
 		}
 	};
 
-	// Registered enum converter. Values are JSON strings.
+	// Registered enum converter. A known name is a JSON string. Any JSON integer is the
+	// underlying value, including one that is not a registered enumerator.
 	template <class T> struct Converter<T, std::enable_if_t<has_enum_traits<T>::value>>
 	{
 
@@ -1642,21 +1643,26 @@ namespace jw
 				if (entry.first == value) return Converter<std::string>::encode(entry.second);
 			}
 
-			throw type_error("Unknown enum value");
+			using Underlying = std::underlying_type_t<T>;
+			return Converter<Underlying>::encode(static_cast<Underlying>(value));
 		}
 
 		static T decode(const Value& value)
 		{
-			if (!value.is_string()) throw type_error("Expected JSON string for enum");
-
-			const std::string text = Converter<std::string>::decode(value);
-
-			for (const auto& entry : EnumTraits<T>::entries())
+			if (value.is_string())
 			{
-				if (text == entry.second) return entry.first;
+				const std::string text = Converter<std::string>::decode(value);
+
+				for (const auto& entry : EnumTraits<T>::entries())
+				{
+					if (text == entry.second) return entry.first;
+				}
+
+				throw type_error("Unknown enum name");
 			}
 
-			throw type_error("Unknown enum name");
+			using Underlying = std::underlying_type_t<T>;
+			return static_cast<T>(Converter<Underlying>::decode(value));
 		}
 
 		static void override_decode(T& data, const Value& value) { data = decode(value); }
@@ -1667,11 +1673,13 @@ namespace jw
 
 			for (const auto& entry : EnumTraits<T>::entries()) names.push_back(entry.second);
 
-			Value enumerated = detail::string_enum(names);
+			Value branches = Value::array();
+			branches.push(detail::string_enum(names));
+			branches.push(schema::integer());
+
 			Value result = Value::object();
 			detail::set_schema_title<T>(result);
-			result.set("type", enumerated.get<std::string>("type"));
-			result.set("enum", enumerated["enum"]);
+			result.set("anyOf", branches);
 			return result;
 		}
 	};
@@ -2646,7 +2654,8 @@ namespace jw
 		JW_DETAIL_ENUMS_1,          \
 		extra)(T, __VA_ARGS__)
 
-// Read and write Enum as a JSON string, using these enumerator names, up to 32. Call at global scope.
+// Read and write Enum using these names, up to 32. A registered name is a JSON string.
+// A JSON integer is the underlying value, including one that is not registered. Call at global scope.
 #define JW_JSON_ENUM(TYPE, ...)                                                                        \
 	namespace jw                                                                                       \
 	{                                                                                                  \

@@ -14,7 +14,7 @@ jwrap is a **C++ library** that lets you **read and write JSON** and convert bet
 - Struct fields registered with `JW_JSON_OBJECT` (up to 32 fields), `JW_JSON_OBJECT_DERIVED` to append a derived struct's fields after one public base, or a custom `jw::Converter`
 - `jw::override_from_json` updates an existing value from the fields that are present. New keys, new vector elements, `$replace`, and a changed variant type use `from_json`
 - Tuple fields registered with `JW_JSON_ARRAY` (up to 32 fields), or `JW_JSON_ARRAY_DERIVED` to append a derived tuple's positions after one public base. The minimum length runs through the last field that is not `std::optional`, and each position is labeled with `description`
-- Enums registered with `JW_JSON_ENUM` (up to 32 enumerators), read and written as JSON strings
+- Enums registered with `JW_JSON_ENUM` (up to 32 enumerators). A registered name is a JSON string. A JSON integer is the underlying value, including one that is not registered, and that value is written as the integer
 - `std::variant` registered with `JW_JSON_VARIANT_TAG` (a field value selects the alternative) or `JW_JSON_VARIANT_KEY` (a single key selects it), up to 32 alternatives. The type is a using-alias or a class that publicly inherits `std::variant`
 - JSON Schema draft 2020-12 from those registrations through `jw::schema::of<T>()`, or from `Converter<T>::schema()`
 - Optional parse flags for comments and trailing commas
@@ -288,7 +288,8 @@ JW_JSON_ARRAY(Type, field, ...)
 // Same tuple, with Base's positions first, then these positions. (Type, Base) alone appends no extra positions.
 JW_JSON_ARRAY_DERIVED(Type, Base, field, ...)
 
-// Read and write Enum as a JSON string, using these enumerator names, up to 32. Call at global scope.
+// Read and write Enum using these names, up to 32. A registered name is a JSON string.
+// A JSON integer is the underlying value, including one that is not registered. Call at global scope.
 JW_JSON_ENUM(Enum, Name, ...)
 
 // std::variant selected by object field "tag". Names follow alternative order, up to 32. Call at global scope.
@@ -515,7 +516,7 @@ JW_JSON_VARIANT_KEY(Place, address, point)
 | `JW_JSON_OBJECT_DERIVED(LabeledAddress, Address, label)` | `LabeledAddress{{"Singapore", 123456}, "home"}` | `{"city": "Singapore", "zip": 123456, "label": "home"}` |
 | `JW_JSON_ARRAY(Point, x, y, z)` | `{1, std::nullopt, std::nullopt}`<br />`{1, 2, std::nullopt}`<br />`{1, 2, 3}`<br />`{1, std::nullopt, 3}`<br />`Point` | `[1]`<br />`[1, 2]`<br />`[1, 2, 3]`<br />`[1, null, 3]`<br />`type_error` |
 | `JW_JSON_ARRAY_DERIVED(WeightedPoint, Point, w)` | `{1, std::nullopt, std::nullopt, std::nullopt}`<br />`{1, std::nullopt, std::nullopt, 4}` | `[1]`<br />`[1, null, null, 4]` |
-| `JW_JSON_ENUM(Status, Ok, Error)` | `Status::Ok`<br />`Status` | `"Ok"`<br />`type_error` |
+| `JW_JSON_ENUM(Status, Ok, Error)` | `Status::Ok`<br />`static_cast<Status>(2)`<br />`Status` | `"Ok"`<br />`2`<br />`type_error` |
 | `JW_JSON_VARIANT_TAG(Shape, type, circle, rect)` | `Shape{Circle{0.5}}`<br />`Shape{Rect{2, 3}}`<br />`Shape{Circle{0.5}}`<br />`Shape`<br />`Shape` | `{"type": "circle", "radius": 0.5}`<br />`{"type": "rect", "w": 2, "h": 3}`<br />`{"radius": 0.5, "type": "circle"}`<br />`missing_key`<br />`type_error` |
 | `JW_JSON_VARIANT_KEY(Setting, number, text)` | `Setting{1}`<br />`Setting{"hi"}`<br />`Setting` | `{"number": 1}`<br />`{"text": "hi"}`<br />`type_error` |
 | `JW_JSON_VARIANT_KEY(Place, address, point)` | `Place{Address{"Singapore", 123456}}`<br />`Place{Point{1, 2, std::nullopt}}` | `{"address": {"city": "Singapore", "zip": 123456}}`<br />`{"point": [1, 2]}` |
@@ -707,10 +708,17 @@ std::string text = jw::stringify(schema, true);
         },
         "role": {
             "title": "Role",
-            "type": "string",
-            "enum": [
-                "Admin",
-                "Member"
+            "anyOf": [
+                {
+                    "type": "string",
+                    "enum": [
+                        "Admin",
+                        "Member"
+                    ]
+                },
+                {
+                    "type": "integer"
+                }
             ]
         },
         "tags": {
@@ -788,7 +796,7 @@ std::string text = jw::stringify(schema, true);
 | `JW_JSON_OBJECT_DERIVED` | One object. Fields are the base fields, then the derived fields. |
 | `JW_JSON_ARRAY` | A tuple. `prefixItems` follows field order, and each `description` is the field name. `items` is false. `minItems` runs through the last field that is not `std::optional`. `maxItems` is the field count. An optional position accepts the inner type or null, because a present null and a missing tail slot both read as `nullopt`. |
 | `JW_JSON_ARRAY_DERIVED` | One tuple. Positions are the base positions, then the derived positions. |
-| `JW_JSON_ENUM` | `"type": "string"` with `enum` of the registered names, in registration order. |
+| `JW_JSON_ENUM` | `anyOf` of a string `enum` of the registered names, in registration order, and `{"type": "integer"}`. Any integer is accepted. |
 | `JW_JSON_VARIANT_TAG` | `oneOf`. Each branch is that alternative's object schema plus a `const` tag, and the tag is required. An alternative that does not encode as an object throws `jw::type_error` while the schema is built. |
 | `JW_JSON_VARIANT_KEY` | `oneOf` of single-key objects. Each branch sets `additionalProperties` to false. |
 | Class that inherits `std::variant` | Still `oneOf`, under its own `title`. |

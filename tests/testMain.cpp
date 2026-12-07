@@ -667,20 +667,38 @@ TEST_CASE("nested structs registered with JW_JSON_OBJECT")
 	CHECK_THROWS_AS(jw::parse(R"({"tags":[]})").get<Resident>(), jw::missing_key);
 }
 
-TEST_CASE("enums registered with JW_JSON_ENUM read and write as strings")
+TEST_CASE("enums registered with JW_JSON_ENUM read and write as strings or integers")
 {
 	CHECK(jw::to_value(Status::Ok).dump() == "\"Ok\"");
 	CHECK(jw::parse("\"Ok\"").get<Status>() == Status::Ok);
+	CHECK(jw::to_value(Status::Error).dump() == "\"Error\"");
+	CHECK(jw::parse("0").get<Status>() == Status::Ok);
+	CHECK(jw::parse("1").get<Status>() == Status::Error);
+	CHECK(jw::parse("2").get<Status>() == Status::Hidden);
+	CHECK(jw::to_value(Status::Hidden).dump() == "2");
+	CHECK(jw::from_json<Status>(jw::to_value(Status::Hidden)) == Status::Hidden);
+	CHECK(jw::parse("99").get<Status>() == static_cast<Status>(99));
+	CHECK(jw::to_value(static_cast<Status>(99)).dump() == "99");
+	CHECK(jw::parse("-1").get<Status>() == static_cast<Status>(-1));
 	CHECK(jw::to_value(Color::Green).dump() == "\"Green\"");
 	CHECK(jw::parse("\"Blue\"").get<Color>() == Color::Blue);
+	CHECK(jw::parse("2").get<Color>() == Color::Blue);
+	CHECK(jw::parse("5").get<Color>() == static_cast<Color>(5));
 	CHECK(jw::to_value(Only::Yes).dump() == "\"Yes\"");
+	CHECK(jw::parse("0").get<Only>() == Only::Yes);
 	CHECK(jw::parse("\"E0\"").get<Many>() == Many::E0);
 	CHECK(jw::parse("\"E31\"").get<Many>() == Many::E31);
+	CHECK(jw::parse("31").get<Many>() == Many::E31);
 	CHECK(jw::to_value(Many::E31).dump() == "\"E31\"");
 
-	CHECK_THROWS_AS(jw::parse("1").get<Status>(), jw::type_error);
 	CHECK_THROWS_AS(jw::parse("\"Nope\"").get<Status>(), jw::type_error);
-	CHECK_THROWS_AS(jw::to_value(Status::Hidden), jw::type_error);
+	CHECK_THROWS_AS(jw::parse("1.0").get<Status>(), jw::type_error);
+	CHECK_THROWS_AS(jw::parse("1.5").get<Status>(), jw::type_error);
+	CHECK_THROWS_AS(jw::parse("true").get<Status>(), jw::type_error);
+	CHECK_THROWS_AS(jw::parse("null").get<Status>(), jw::type_error);
+	CHECK_THROWS_AS(jw::parse("{}").get<Status>(), jw::type_error);
+	CHECK_THROWS_AS(jw::parse("[]").get<Status>(), jw::type_error);
+	CHECK_THROWS_AS(jw::parse("9223372036854775807").get<Status>(), std::out_of_range);
 
 	const Task original{Status::Error, Status::Ok, {Color::Red, Color::Blue}};
 	const auto value = jw::to_value(original);
@@ -703,6 +721,14 @@ TEST_CASE("enums registered with JW_JSON_ENUM read and write as strings")
 
 	const auto null_note = jw::parse(R"({"status":"Ok","note":null,"colors":[]})");
 	CHECK_FALSE(jw::from_json<Task>(null_note).note.has_value());
+
+	const Task hidden{Status::Hidden, static_cast<Status>(99), {static_cast<Color>(5)}};
+	CHECK(jw::to_value(hidden).dump() == R"({"status":2,"note":99,"colors":[5]})");
+	const Task hidden_copy = jw::from_json<Task>(jw::parse(R"({"status":2,"note":99,"colors":[5]})"));
+	CHECK(hidden_copy.status == Status::Hidden);
+	REQUIRE(hidden_copy.note.has_value());
+	CHECK(*hidden_copy.note == static_cast<Status>(99));
+	CHECK(hidden_copy.colors == std::vector<Color>{static_cast<Color>(5)});
 }
 
 TEST_CASE("variants registered with JW_JSON_VARIANT_TAG discriminate by field value")
@@ -892,14 +918,16 @@ TEST_CASE("json schema for structs, enums, and variants")
 
 	const auto status = jw::schema::of<Status>();
 	CHECK(status.get<std::string>("title") == "Status");
-	CHECK(status.get<std::string>("type") == "string");
-	CHECK(status["enum"].size() == 2);
-	CHECK(status["enum"].at<std::string>(0) == "Ok");
-	CHECK(status["enum"].at<std::string>(1) == "Error");
+	CHECK(status["anyOf"].size() == 2);
+	CHECK(status["anyOf"][0].get<std::string>("type") == "string");
+	CHECK(status["anyOf"][0]["enum"].size() == 2);
+	CHECK(status["anyOf"][0]["enum"].at<std::string>(0) == "Ok");
+	CHECK(status["anyOf"][0]["enum"].at<std::string>(1) == "Error");
+	CHECK(status["anyOf"][1].get<std::string>("type") == "integer");
 
 	const auto task = jw::schema::of<Task>();
-	CHECK(task["properties"]["note"]["anyOf"][0]["enum"].at<std::string>(0) == "Ok");
-	CHECK(task["properties"]["colors"]["items"]["enum"].at<std::string>(2) == "Blue");
+	CHECK(task["properties"]["note"]["anyOf"][0]["anyOf"][0]["enum"].at<std::string>(0) == "Ok");
+	CHECK(task["properties"]["colors"]["items"]["anyOf"][0]["enum"].at<std::string>(2) == "Blue");
 	CHECK(task["required"].size() == 2);
 
 	const auto shape = jw::schema::of<Shape>();
