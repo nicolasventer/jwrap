@@ -151,6 +151,9 @@ namespace jw
 
 		template <class T> bool take_array_replace(T& data, const Value& value);
 
+		// Greater than zero while schema::optional_of<T>() is building. schema::required then omits the name.
+		inline thread_local int optional_schema_depth = 0;
+
 	} // namespace detail
 
 	namespace schema
@@ -159,6 +162,11 @@ namespace jw
 		// Draft 2020-12 schema of a registered type, or of a Converter<T> that defines schema().
 		// Only the outermost call sets $schema. Call of<U>() from inside Converter<T>::schema() for another type.
 		template <class T> Value of();
+
+		// Same document as of<T>(). Every object property is left out of required, including nested objects and $defs.
+		// Variant tag and key names stay required. Field types and tuple minItems stay the same.
+		// Only the outermost call sets $schema.
+		template <class T> Value optional_of();
 
 	} // namespace schema
 
@@ -625,7 +633,11 @@ namespace jw
 		}
 
 		// A property for schema::object. The name is listed in required.
-		inline field required(const char* name, Value schema) { return field{name, std::move(schema), true}; }
+		// During optional_of<T>(), the name is left out of required.
+		inline field required(const char* name, Value schema)
+		{
+			return field{name, std::move(schema), detail::optional_schema_depth == 0};
+		}
 
 		// A property for schema::object. The name is left out of required.
 		// It does not allow null; wrap the field schema in nullable for that.
@@ -2219,6 +2231,20 @@ namespace jw
 			}
 
 			return result;
+		}
+
+		// Same document as of<T>(). Every object property is left out of required, including nested objects and $defs.
+		// Variant tag and key names stay required. Field types and tuple minItems stay the same.
+		// Only the outermost call sets $schema.
+		template <class T> Value optional_of()
+		{
+			struct Guard
+			{
+				Guard() { ++detail::optional_schema_depth; }
+				~Guard() { --detail::optional_schema_depth; }
+			} guard;
+
+			return of<T>();
 		}
 
 	} // namespace schema

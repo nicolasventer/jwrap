@@ -336,6 +336,7 @@ jw::Value jw::schema::array(const jw::Value& items,
 jw::Value jw::schema::map(const jw::Value& value_schema);
 
 // A property for schema::object. The name is listed in required.
+// During optional_of<T>(), the name is left out of required.
 jw::schema::field jw::schema::required(const char* name, jw::Value schema);
 
 // A property for schema::object. The name is left out of required.
@@ -370,6 +371,11 @@ jw::Value jw::schema::defs(jw::Value schema, std::initializer_list<std::pair<con
 // Draft 2020-12 schema of a registered type, or of a Converter<T> that defines schema().
 // Only the outermost call sets $schema. Call of<U>() from inside Converter<T>::schema() for another type.
 template <class T> jw::Value jw::schema::of();
+
+// Same document as of<T>(). Every object property is left out of required, including nested objects and $defs.
+// Variant tag and key names stay required. Field types and tuple minItems stay the same.
+// Only the outermost call sets $schema.
+template <class T> jw::Value jw::schema::optional_of();
 ```
 
 ### Reading JSON
@@ -648,6 +654,8 @@ origin
 
 `jw::schema::of<T>()` returns a JSON Schema draft 2020-12 document. Types registered with `JW_JSON_OBJECT`, `JW_JSON_OBJECT_DERIVED`, `JW_JSON_ARRAY`, `JW_JSON_ARRAY_DERIVED`, `JW_JSON_ENUM`, `JW_JSON_VARIANT_TAG`, or `JW_JSON_VARIANT_KEY` need no extra registration. Only the outermost `of<T>()` sets `$schema`.
 
+`jw::schema::optional_of<T>()` is that same document with every object property left out of `required`, including nested objects and `$defs`, while variant tag and key names stay required and field types and tuple `minItems` stay the same.
+
 ```cpp
 struct Address {
     std::string city;
@@ -828,6 +836,7 @@ jw::Value tree = jw::schema::defs(node, {{"Node", node}});
 | `jw::schema::ref(name, origin)` | `{"$ref": "origin#/$defs/name"}`. `ref("Node", "tree.json")` is `tree.json#/$defs/Node`. `origin` is the document URI without a fragment. |
 | `jw::schema::defs(schema, entries)` | The schema plus `$defs`. |
 | `jw::schema::of<T>()` | The schema of a registered type. Only the outermost call sets `$schema`. Inside `Converter<T>::schema()`, call `of<T>()` for another registered type. |
+| `jw::schema::optional_of<T>()` | The same schema as `of<T>()`, with every object property left out of `required`, including nested objects and `$defs`. Variant tag and key names stay required. Field types and tuple `minItems` stay the same. |
 
 ### Partial override
 

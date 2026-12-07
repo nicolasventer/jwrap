@@ -1048,6 +1048,80 @@ TEST_CASE("json schema helpers")
 	CHECK_THROWS_AS(jw::schema::defs(jw::array(), {{"A", jw::schema::string()}}), jw::type_error);
 }
 
+TEST_CASE("optional_of leaves object properties out of required")
+{
+	const auto resident = jw::schema::optional_of<Resident>();
+	CHECK(resident.get<std::string>("$schema") == "https://json-schema.org/draft/2020-12/schema");
+	CHECK(resident.get<std::string>("title") == "Resident");
+	CHECK(resident["properties"]["name"].get<std::string>("type") == "string");
+	CHECK(resident["properties"]["tags"]["items"].get<std::string>("type") == "string");
+	CHECK_FALSE(resident.has_key("required"));
+	CHECK(resident["properties"]["city"]["anyOf"].size() == 2);
+	CHECK(resident["properties"]["city"]["anyOf"][0].get<std::string>("title") == "City");
+	CHECK(resident["properties"]["city"]["anyOf"][0]["properties"]["name"].get<std::string>("type") == "string");
+	CHECK_FALSE(resident["properties"]["city"]["anyOf"][0].has_key("required"));
+	CHECK(resident["properties"]["city"]["anyOf"][1].get<std::string>("type") == "null");
+	CHECK_FALSE(resident["properties"]["city"].has_key("$schema"));
+
+	const auto full = jw::schema::of<Resident>();
+	CHECK(full["required"].size() == 2);
+	CHECK(full["required"].at<std::string>(0) == "name");
+	CHECK(full["required"].at<std::string>(1) == "tags");
+	CHECK(full["properties"]["city"]["anyOf"][0]["required"].at<std::string>(0) == "name");
+
+	const auto labeled = jw::schema::optional_of<LabeledAddress>();
+	CHECK(labeled["properties"].has_key("city"));
+	CHECK(labeled["properties"].has_key("zip"));
+	CHECK(labeled["properties"].has_key("label"));
+	CHECK_FALSE(labeled.has_key("required"));
+
+	const auto shape = jw::schema::optional_of<Shape>();
+	CHECK(shape["oneOf"][0]["required"].size() == 1);
+	CHECK(shape["oneOf"][0]["required"].at<std::string>(0) == "type");
+	CHECK(shape["oneOf"][0]["properties"]["radius"].get<std::string>("type") == "number");
+	CHECK(shape["oneOf"][0]["properties"]["type"].get<std::string>("const") == "circle");
+	CHECK(shape["oneOf"][1]["required"].size() == 1);
+	CHECK(shape["oneOf"][1]["required"].at<std::string>(0) == "type");
+	CHECK(shape["oneOf"][1]["properties"]["w"].get<std::string>("type") == "number");
+	CHECK(shape["oneOf"][1]["properties"]["h"].get<std::string>("type") == "number");
+
+	const auto keyed = jw::schema::optional_of<ShapeKey>();
+	CHECK(keyed["oneOf"][0]["required"].at<std::string>(0) == "circle");
+	CHECK(keyed["oneOf"][0].get<bool>("additionalProperties") == false);
+	CHECK(keyed["oneOf"][0]["properties"]["circle"].get<std::string>("title") == "KeyCircle");
+	CHECK_FALSE(keyed["oneOf"][0]["properties"]["circle"].has_key("required"));
+	CHECK(keyed["oneOf"][1]["required"].at<std::string>(0) == "rect");
+	CHECK_FALSE(keyed["oneOf"][1]["properties"]["rect"].has_key("required"));
+
+	const auto setting = jw::schema::optional_of<Setting>();
+	CHECK(setting["oneOf"][0]["required"].at<std::string>(0) == "number");
+	CHECK(setting["oneOf"][0]["properties"]["number"].get<std::string>("type") == "integer");
+	CHECK(setting["oneOf"][1]["required"].at<std::string>(0) == "text");
+	CHECK(setting["oneOf"][1]["properties"]["text"].get<std::string>("type") == "string");
+
+	const auto point = jw::schema::optional_of<TuplePoint>();
+	CHECK(point.get<int>("minItems") == 1);
+	CHECK(point.get<int>("maxItems") == 3);
+	CHECK(point["prefixItems"][0].get<std::string>("type") == "integer");
+
+	const auto marker = jw::schema::optional_of<SchemaMarker>();
+	CHECK_FALSE(marker.has_key("required"));
+	CHECK(marker["properties"]["position"].get<int>("minItems") == 2);
+	CHECK(marker["properties"]["position"].get<int>("maxItems") == 2);
+
+	const auto node = jw::schema::optional_of<Node>();
+	CHECK_FALSE(node.has_key("required"));
+	CHECK(node["properties"]["children"]["items"].get<std::string>("$ref") == "#/$defs/Node");
+	CHECK_FALSE(node["$defs"]["Node"].has_key("required"));
+	CHECK(node["$defs"]["Node"]["properties"]["children"]["items"].get<std::string>("$ref") == "#/$defs/Node");
+
+	const auto restored = jw::schema::object({
+		jw::schema::required("name", jw::schema::string()),
+	});
+	CHECK(restored["required"].size() == 1);
+	CHECK(restored["required"].at<std::string>(0) == "name");
+}
+
 TEST_CASE("tuples registered with JW_JSON_ARRAY")
 {
 	const TuplePoint only_x{1, std::nullopt, std::nullopt};
