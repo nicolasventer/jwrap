@@ -10,9 +10,9 @@ jwrap is a **C++ library** that lets you **read and write JSON** and convert bet
 - Typed `get`, `try_get`, `at`, and `set` / `push`, with exceptions for missing keys, type mismatches, and out-of-range numbers
 - `std::optional`: a missing key or JSON null reads as `nullopt`, and an empty optional is omitted from an object
 - `std::filesystem::path` is a JSON string from `path.string()`, using the native encoding and separators
-- `std::vector`, `std::array`, C arrays, `std::map`, and `std::vector<std::pair>`
+- `std::vector`, `std::set`, `std::array`, C arrays, `std::map`, and `std::vector<std::pair>`
 - Struct fields registered with `JW_JSON_OBJECT` (up to 32 fields), `JW_JSON_OBJECT_DERIVED` to append a derived struct's fields after one public base, or a custom `jw::Converter`
-- `jw::override_from_json` updates an existing value from the fields that are present. New keys, new vector elements, `$replace`, and a changed variant type use `from_json`
+- `jw::override_from_json` updates an existing value from the fields that are present. New keys, new vector or set elements, `$replace`, and a changed variant type use `from_json`
 - Tuple fields registered with `JW_JSON_ARRAY` (up to 32 fields), or `JW_JSON_ARRAY_DERIVED` to append a derived tuple's positions after one public base. The minimum length runs through the last field that is not `std::optional`, and each position is labeled with `description`
 - Enums registered with `JW_JSON_ENUM` (up to 32 enumerators). A registered name is a JSON string. A JSON integer is the underlying value, including one that is not registered, and that value is written as the integer
 - `std::variant` registered with `JW_JSON_VARIANT_TAG` (a field value selects the alternative) or `JW_JSON_VARIANT_KEY` (a single key selects it), up to 32 alternatives. The type is a using-alias or a class that publicly inherits `std::variant`
@@ -435,6 +435,9 @@ std::string twoSpaces = root.dump(jw::e_write_flag::pretty_two_spaces);
 std::map<std::string, int> metadata{{"level", 2}};
 root.set("metadata", metadata);
 
+std::set<int> ids{3, 1, 2};
+root.set("ids", ids);
+
 std::vector<std::pair<std::string, int>> ordered{{"b", 2}, {"a", 1}};
 root.set("ordered", ordered);
 
@@ -447,7 +450,7 @@ int destination[3] = {};
 root["raw"].read_to(destination);
 ```
 
-Object keys must encode as JSON strings. A `std::map` is ordered by key. A `std::vector<std::pair>` keeps insertion order. `std::array` and `read_to` throw when the JSON array length does not match.
+Object keys must encode as JSON strings. A `std::map` is ordered by key. A `std::vector<std::pair>` keeps insertion order. A `std::set` is a JSON array in comparator order, and a duplicate element throws `jw::type_error`. `std::array` and `read_to` throw when the JSON array length does not match.
 
 ### Custom types
 
@@ -801,6 +804,7 @@ std::string text = jw::stringify(schema, true);
 | `JW_JSON_VARIANT_KEY` | `oneOf` of single-key objects. Each branch sets `additionalProperties` to false. |
 | Class that inherits `std::variant` | Still `oneOf`, under its own `title`. |
 | `std::vector` | Array of the element schema. |
+| `std::set` | Array of the element schema with `uniqueItems` true. |
 | `std::array`, C array | Array with `minItems` and `maxItems`. |
 | `std::map`, `std::vector<std::pair>` | Object whose `additionalProperties` is the value schema. |
 | Type that contains itself | The nested occurrence, such as `std::vector<Node> children` on a `Node`, is a `$ref` into `$defs`. The macros store the type name for `title` and for that `$defs` key. |
@@ -848,11 +852,11 @@ jw::Value tree = jw::schema::defs(node, {{"Node", node}});
 
 ### Partial override
 
-`jw::override_from_json(data, value)` updates an existing value. Omitted fields and elements stay as they are. A new object key, a new `std::vector` element, `$replace: true`, or a variant whose alternative changes is read with `from_json`, so every required field must be present.
+`jw::override_from_json(data, value)` updates an existing value. Omitted fields and elements stay as they are. A new object key, a new `std::vector` or `std::set` element, `$replace: true`, or a variant whose alternative changes is read with `from_json`, so every required field must be present.
 
 On an object, `{"$replace": true, ...}` replaces the value after the `$replace` key is removed. On an array, `{"$replace": true, "$value": [...]}` replaces it from `$value`. `$replace` must be JSON `true`.
 
-JSON null clears an optional, a map entry, or a `std::vector<std::pair>` entry. On a `std::vector`, null removes the element at that original index. A null past the original end does nothing. On a `std::array` or a `JW_JSON_ARRAY` tuple, null is decoded with `from_json` and the slot stays.
+JSON null clears an optional, a map entry, or a `std::vector<std::pair>` entry. On a `std::vector` or a `std::set`, null removes the element at that original index. A null past the original end does nothing. A `std::set` is ordered again afterward, and two equivalent elements throw `jw::type_error`. On a `std::array` or a `JW_JSON_ARRAY` tuple, null is decoded with `from_json` and the slot stays.
 
 A custom `jw::Converter` implements `static void override_decode(T& data, const Value& value)`.
 
@@ -904,6 +908,12 @@ The custom-point rows use the `[x, y]` converter above, not this tuple `Point`.
 | Vector, null removes the original index | `[10,20,30]` | `[null,5]` | `[5,30]` |
 | Vector, nulls clear existing slots | `[10,20]` | `[null,null]` | `[]` |
 | Vector, null past the original end | `[10,20]` | `[10,20,null]` | `[10,20]` |
+| Set, merge and keep the tail | `[1,2,3]` | `[9]` | `[2,3,9]` |
+| Set, null removes the original index | `[1,2,3]` | `[null,5]` | `[3,5]` |
+| Set, append | `[1,2]` | `[1,2,4]` | `[1,2,4]` |
+| Set, duplicate | `[1,2,3]` | `[2]` | `type_error` |
+| Set `$replace` | `[1,2,3]` | `{"$replace":true,"$value":[3,1]}` | `[1,3]` |
+| Set `$replace`, duplicate | `[1,2]` | `{"$replace":true,"$value":[1,1]}` | `type_error` |
 | `std::array<int,3>`, keep the tail | `[1,2,3]` | `[9]` | `[9,2,3]` |
 | `std::array<int,2>`, too long | `[1,2]` | `[9,8,7]` | `type_error` |
 | `std::array<optional<int>,3>`, null | `[1,2,3]` | `[null,9]` | `[null,9,3]` |

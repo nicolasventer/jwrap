@@ -11,6 +11,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -586,6 +587,21 @@ TEST_CASE("arrays and vectors")
 	const auto encoded = jw::to_value(numbers);
 	CHECK(encoded.get<std::vector<int>>() == numbers);
 	CHECK_THROWS_AS(jw::object().get<std::vector<int>>(), jw::type_error);
+}
+
+TEST_CASE("std::set")
+{
+	const std::set<int> numbers{3, 1, 2};
+	const auto encoded = jw::to_value(numbers);
+	CHECK(encoded.dump() == "[1,2,3]");
+	CHECK(encoded.get<std::set<int>>() == numbers);
+	CHECK_THROWS_AS(jw::parse("[1,1]").get<std::set<int>>(), jw::type_error);
+	CHECK_THROWS_AS(jw::object().get<std::set<int>>(), jw::type_error);
+
+	const auto schema = jw::schema::of<std::set<int>>();
+	CHECK(schema.get<std::string>("type") == "array");
+	CHECK(schema["items"].get<std::string>("type") == "integer");
+	CHECK(schema.get<bool>("uniqueItems"));
 }
 
 TEST_CASE("maps and vectors of pairs")
@@ -1470,6 +1486,13 @@ TEST_CASE("override_from_json merges existing values")
 	check_override<std::vector<int>>("[10,20]", "[null,null]", "[]");
 	check_override<std::vector<int>>("[10,20]", "[10,20,null]", "[10,20]");
 	check_override<std::vector<std::optional<int>>>("[1,2]", "[null]", "[2]");
+
+	check_override<std::set<int>>("[1,2,3]", "[9]", "[2,3,9]");
+	check_override<std::set<int>>("[1,2,3]", "[null,5]", "[3,5]");
+	check_override<std::set<int>>("[1,2]", "[1,2,4]", "[1,2,4]");
+	check_override_throws<std::set<int>, jw::type_error>("[1,2,3]", "[2]");
+	check_override<std::set<int>>("[1,2,3]", R"({"$replace":true,"$value":[3,1]})", "[1,3]");
+	check_override_throws<std::set<int>, jw::type_error>("[1,2]", R"({"$replace":true,"$value":[1,1]})");
 
 	std::vector<bool> flags{true, false, true};
 	jw::override_from_json(flags, jw::parse("[null,false]"));
