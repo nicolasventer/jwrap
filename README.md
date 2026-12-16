@@ -13,6 +13,7 @@ jwrap is a **C++ library** that lets you **read and write JSON** and convert bet
 - `std::vector`, `std::set`, `std::array`, C arrays, `std::map`, and `std::vector<std::pair>`
 - Struct fields registered with `JW_JSON_OBJECT` (up to 32 fields), `JW_JSON_OBJECT_DERIVED` to append a derived struct's fields after one public base, or a custom `jw::Converter`
 - `jw::override_from_json` updates an existing value from the fields that are present. New keys, new vector or set elements, `$replace`, and a changed variant type use `from_json`
+- `jw::get_overridden_from_json` returns that merge as a copy and leaves the original value unchanged
 - Tuple fields registered with `JW_JSON_ARRAY` (up to 32 fields), or `JW_JSON_ARRAY_DERIVED` to append a derived tuple's positions after one public base. The minimum length runs through the last field that is not `std::optional`, and each position is labeled with `description`
 - Enums registered with `JW_JSON_ENUM` (up to 32 enumerators). A registered name is a JSON string. A JSON integer is the underlying value, including one that is not registered, and that value is written as the integer
 - `std::variant` registered with `JW_JSON_VARIANT_TAG` (a field value selects the alternative) or `JW_JSON_VARIANT_KEY` (a single key selects it), up to 32 alternatives. The type is a using-alias or a class that publicly inherits `std::variant`
@@ -273,6 +274,10 @@ template <class T> T jw::from_json(const jw::Value& value);
 // Update data from the fields or elements that are present. Omitted ones stay.
 // A new key, a new vector element, $replace, or a changed variant alternative is read with from_json.
 template <class T> void jw::override_from_json(T& data, const jw::Value& value);
+
+// Copy data, then apply the fields or elements that are present. Omitted ones stay.
+// Same rules as override_from_json. data is left unchanged.
+template <class T> T jw::get_overridden_from_json(const T& data, const jw::Value& value);
 
 // Register Type fields as a JSON object, in this order, up to 32. Call at global scope.
 // A non-optional field is required. An empty std::optional is omitted on write and reads as nullopt.
@@ -853,6 +858,8 @@ jw::Value tree = jw::schema::defs(node, {{"Node", node}});
 ### Partial override
 
 `jw::override_from_json(data, value)` updates an existing value. Omitted fields and elements stay as they are. A new object key, a new `std::vector` or `std::set` element, `$replace: true`, or a variant whose alternative changes is read with `from_json`, so every required field must be present.
+
+`jw::get_overridden_from_json(data, value)` returns that same merge as a copy. `data` stays as it was, including when the merge throws.
 
 On an object, `{"$replace": true, ...}` replaces the value after the `$replace` key is removed. On an array, `{"$replace": true, "$value": [...]}` replaces it from `$value`. `$replace` must be JSON `true`.
 

@@ -138,6 +138,10 @@ namespace jw
 	// A new key, a new vector or set element, $replace, or a changed variant alternative is read with from_json.
 	template <class T> void override_from_json(T& data, const Value& value);
 
+	// Copy data, then apply the fields or elements that are present. Omitted ones stay.
+	// Same rules as override_from_json. data is left unchanged.
+	template <class T> T get_overridden_from_json(const T& data, const Value& value);
+
 	namespace detail
 	{
 
@@ -1420,6 +1424,15 @@ namespace jw
 			"No jw::Converter<T>::override_decode. Custom converters must implement override_decode.");
 
 		Converter<T>::override_decode(data, value);
+	}
+
+	// Copy data, then apply the fields or elements that are present. Omitted ones stay.
+	// Same rules as override_from_json. data is left unchanged.
+	template <class T> T get_overridden_from_json(const T& data, const Value& value)
+	{
+		T result = data;
+		override_from_json(result, value);
+		return result;
 	}
 
 	// Empty JSON object. Same as Value::object(). Chain set() to add members.

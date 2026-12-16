@@ -1588,3 +1588,16 @@ TEST_CASE("override_from_json merges existing values")
 	check_override<SchemaPoint>("[1,2]", "[9]", "[9,2]");
 	check_override<SchemaPoint>("[1,2]", R"({"$replace":true,"$value":[3,4]})", "[3,4]");
 }
+
+TEST_CASE("get_overridden_from_json returns a copy")
+{
+	const Person original
+		= jw::from_json<Person>(jw::parse(R"({"name":"Ada","age":30,"home":{"city":"Singapore","zip":1}})"));
+	const Person merged = jw::get_overridden_from_json(original, jw::parse(R"({"age":31,"home":{"city":"Tokyo"}})"));
+	CHECK(jw::to_value(merged).dump() == R"({"name":"Ada","age":31,"home":{"city":"Tokyo","zip":1}})");
+	CHECK(jw::to_value(original).dump() == R"({"name":"Ada","age":30,"home":{"city":"Singapore","zip":1}})");
+
+	const Person bare = jw::from_json<Person>(jw::parse(R"({"name":"Ada","age":30})"));
+	CHECK_THROWS_AS(jw::get_overridden_from_json(bare, jw::parse(R"({"home":{"city":"Oslo"}})")), jw::missing_key);
+	CHECK(jw::to_value(bare).dump() == R"({"name":"Ada","age":30})");
+}
