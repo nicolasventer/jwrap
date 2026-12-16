@@ -337,6 +337,37 @@ namespace jw
 	};
 }
 
+struct ReplacedSchema
+{
+	std::string name;
+	int age;
+};
+
+JW_JSON_OBJECT(ReplacedSchema, name, age)
+
+JW_JSON_SCHEMA(ReplacedSchema, jw::schema::string())
+
+struct ReplacedHolder
+{
+	ReplacedSchema item;
+};
+
+JW_JSON_OBJECT(ReplacedHolder, item)
+
+struct TightSchema
+{
+	std::string name;
+	int age;
+};
+
+JW_JSON_OBJECT(TightSchema, name, age)
+
+JW_JSON_SCHEMA(TightSchema, [] {
+	jw::Value schema = jw::Converter<TightSchema>::schema();
+	schema.set("additionalProperties", false);
+	return schema;
+}())
+
 struct Node
 {
 	std::string name;
@@ -1010,6 +1041,41 @@ TEST_CASE("json schema for custom converters and recursive types")
 
 	CHECK_THROWS_AS(jw::schema::of<Loop>(), jw::type_error);
 	CHECK(jw::schema::of<City>().get<std::string>("title") == "City");
+}
+
+TEST_CASE("JW_JSON_SCHEMA replaces the schema and leaves conversion in place")
+{
+	const ReplacedSchema original{"Ada", 30};
+	const auto value = jw::to_value(original);
+	CHECK(value.get<std::string>("name") == "Ada");
+	CHECK(value.get<int>("age") == 30);
+
+	const ReplacedSchema copy = jw::from_json<ReplacedSchema>(value);
+	CHECK(copy.name == "Ada");
+	CHECK(copy.age == 30);
+
+	const auto replaced = jw::schema::of<ReplacedSchema>();
+	CHECK(replaced.get<std::string>("$schema") == "https://json-schema.org/draft/2020-12/schema");
+	CHECK(replaced.get<std::string>("type") == "string");
+	CHECK_FALSE(replaced.has_key("title"));
+	CHECK_FALSE(replaced.has_key("properties"));
+
+	const auto holder = jw::schema::of<ReplacedHolder>();
+	CHECK(holder["properties"]["item"].get<std::string>("type") == "string");
+	CHECK_FALSE(holder["properties"]["item"].has_key("$schema"));
+
+	const auto tight = jw::schema::of<TightSchema>();
+	CHECK(tight.get<std::string>("title") == "TightSchema");
+	CHECK(tight.get<bool>("additionalProperties") == false);
+	CHECK(tight["properties"]["name"].get<std::string>("type") == "string");
+	CHECK(tight["properties"]["age"].get<std::string>("type") == "integer");
+	CHECK(tight["required"].size() == 2);
+
+	const auto open = jw::schema::optional_of<TightSchema>();
+	CHECK_FALSE(open.has_key("required"));
+	CHECK(open.get<bool>("additionalProperties") == false);
+	CHECK(open["properties"].has_key("name"));
+	CHECK(open["properties"].has_key("age"));
 }
 
 TEST_CASE("json schema helpers")

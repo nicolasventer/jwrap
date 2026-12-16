@@ -127,6 +127,9 @@ namespace jw
 
 	template <class T> struct VariantTraits;
 
+	// Specialize to replace schema::of<T>(). Encode, decode, and override stay on the registration or Converter.
+	template <class T> struct SchemaTraits;
+
 	// Encode a C++ value. Built-ins include string, filesystem path, bool, numbers, nullptr, optional, vector, set, array, C array, map, and vector of pairs.
 	// Registered types and Converter<T> work too.
 	template <class T> Value to_value(const T& value);
@@ -164,8 +167,8 @@ namespace jw
 	namespace schema
 	{
 
-		// Draft 2020-12 schema of a registered type, or of a Converter<T> that defines schema().
-		// Only the outermost call sets $schema. Call of<U>() from inside Converter<T>::schema() for another type.
+		// Draft 2020-12 schema of a registered type, of a Converter<T> that defines schema(), or of JW_JSON_SCHEMA.
+		// Only the outermost call sets $schema. Call of<U>() from inside Converter<T>::schema() or a schema override for another type.
 		template <class T> Value of();
 
 		// Same document as of<T>(). Every object property is left out of required, including nested objects and $defs.
@@ -513,6 +516,7 @@ namespace jw
 
 	// Specialize in namespace jw for a type the macros do not cover.
 	// encode builds JSON, decode reads it, override_decode applies a partial update, and schema() feeds schema::of<T>().
+	// JW_JSON_SCHEMA replaces that schema and leaves encode, decode, and override_decode in place.
 	template <class T, class Enable> struct Converter
 	{
 		static_assert(!std::is_same_v<T, T>,
@@ -2036,6 +2040,15 @@ namespace jw
 		{
 		};
 
+		template <class T, class = void> struct has_schema_traits : std::false_type
+		{
+		};
+
+		template <class T>
+		struct has_schema_traits<T, std::void_t<decltype(SchemaTraits<T>::schema())>> : std::true_type
+		{
+		};
+
 		template <class T>
 		inline constexpr bool is_schema_named_v = has_struct_traits<T>::value || has_array_traits<T>::value
 			|| has_enum_traits<T>::value || has_variant_traits<T>::value;
@@ -2231,6 +2244,25 @@ namespace jw
 			return result;
 		}
 
+		// JW_JSON_SCHEMA when present. Otherwise Converter<T>::schema().
+		template <class T> Value schema_body()
+		{
+			if constexpr (has_schema_traits<T>::value)
+			{
+				return SchemaTraits<T>::schema();
+			}
+			else if constexpr (converter_has_schema<T>::value)
+			{
+				return Converter<T>::schema();
+			}
+			else
+			{
+				static_assert(has_schema_traits<T>::value || converter_has_schema<T>::value,
+					"No schema for this type. Add static Value schema() to jw::Converter<T>, or register one with JW_JSON_SCHEMA.");
+				return Value::object();
+			}
+		}
+
 		template <class T> Value schema_of()
 		{
 			if constexpr (is_schema_named_v<T>)
@@ -2256,21 +2288,15 @@ namespace jw
 					~DepthGuard() { --schema_state<T>::depth; }
 				} guard;
 
-				Value body = Converter<T>::schema();
+				Value body = schema_body<T>();
 
 				if (schema_state<T>::used_ref) note_schema_def<T>(schema_type_name<T>(), body);
 
 				return body;
 			}
-			else if constexpr (converter_has_schema<T>::value)
-			{
-				return Converter<T>::schema();
-			}
 			else
 			{
-				static_assert(converter_has_schema<T>::value,
-					"No schema for this type. Add static Value schema() to jw::Converter<T>.");
-				return Value::object();
+				return schema_body<T>();
 			}
 		}
 
@@ -2279,8 +2305,8 @@ namespace jw
 	namespace schema
 	{
 
-		// Draft 2020-12 schema of a registered type, or of a Converter<T> that defines schema().
-		// Only the outermost call sets $schema. Call of<U>() from inside Converter<T>::schema() for another type.
+		// Draft 2020-12 schema of a registered type, of a Converter<T> that defines schema(), or of JW_JSON_SCHEMA.
+		// Only the outermost call sets $schema. Call of<U>() from inside Converter<T>::schema() or a schema override for another type.
 		template <class T> Value of()
 		{
 			using Type = std::conditional_t<std::is_array_v<std::remove_reference_t<T>>,
@@ -2872,4 +2898,17 @@ namespace jw
 				return std::array<const char*, JW_DETAIL_VARIANT_COUNT(__VA_ARGS__)>{JW_DETAIL_VARIANT_NAMES(__VA_ARGS__)}; \
 			}                                                                                                               \
 		};                                                                                                                  \
+	}
+
+// Replace the schema of Type. Encode, decode, and override stay on the existing registration or Converter.
+// The expression is a jw::Value. Commas in it are fine. A comma in Type splits the macro; specialize jw::SchemaTraits<Type> then.
+// schema::of<Type>() and nested uses return this value. $schema is still added only on the outermost call.
+// Inside the expression, Converter<Type>::schema() is the generated body. schema::of<Type>() is a $ref once this type is already being built.
+#define JW_JSON_SCHEMA(TYPE, ...)                     \
+	namespace jw                                      \
+	{                                                 \
+		template <> struct SchemaTraits<TYPE>        \
+		{                                             \
+			static Value schema() { return __VA_ARGS__; } \
+		};                                            \
 	}

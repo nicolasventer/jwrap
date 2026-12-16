@@ -17,7 +17,7 @@ jwrap is a **C++ library** that lets you **read and write JSON** and convert bet
 - Tuple fields registered with `JW_JSON_ARRAY` (up to 32 fields), or `JW_JSON_ARRAY_DERIVED` to append a derived tuple's positions after one public base. The minimum length runs through the last field that is not `std::optional`, and each position is labeled with `description`
 - Enums registered with `JW_JSON_ENUM` (up to 32 enumerators). A registered name is a JSON string. A JSON integer is the underlying value, including one that is not registered, and that value is written as the integer
 - `std::variant` registered with `JW_JSON_VARIANT_TAG` (a field value selects the alternative) or `JW_JSON_VARIANT_KEY` (a single key selects it), up to 32 alternatives. The type is a using-alias or a class that publicly inherits `std::variant`
-- JSON Schema draft 2020-12 from those registrations through `jw::schema::of<T>()`, or from `Converter<T>::schema()`
+- JSON Schema draft 2020-12 from those registrations through `jw::schema::of<T>()`, from `Converter<T>::schema()`, or from `JW_JSON_SCHEMA`
 - Optional parse flags for comments and trailing commas
 - Compact output, 4-space pretty print, and 2-space pretty print
 - Access to the underlying `yyjson_mut_val` and `yyjson_mut_doc`
@@ -305,8 +305,15 @@ JW_JSON_VARIANT_TAG(Variant, tag, name, ...)
 // The type is a using-alias or a class that publicly inherits std::variant. A comma in that type splits the macro.
 JW_JSON_VARIANT_KEY(Variant, name, ...)
 
+// Replace the schema of Type. Encode, decode, and override stay on the existing registration or Converter.
+// The expression is a jw::Value. Commas in it are fine. A comma in Type splits the macro; specialize jw::SchemaTraits<Type> then.
+// schema::of<Type>() and nested uses return this value. $schema is still added only on the outermost call.
+// Inside the expression, Converter<Type>::schema() is the generated body. schema::of<Type>() is a $ref once this type is already being built.
+JW_JSON_SCHEMA(Type, expression)
+
 // Specialize in namespace jw for a type the macros do not cover.
 // encode builds JSON, decode reads it, override_decode applies a partial update, and schema() feeds schema::of<T>().
+// JW_JSON_SCHEMA replaces that schema and leaves encode, decode, and override_decode in place.
 template <> struct jw::Converter<T>
 {
 	static jw::Value encode(const T& value);
@@ -374,8 +381,8 @@ jw::Value jw::schema::ref(const char* name, const char* origin = nullptr);
 // The schema plus $defs built from the name/schema pairs. An empty list returns schema unchanged.
 jw::Value jw::schema::defs(jw::Value schema, std::initializer_list<std::pair<const char*, jw::Value>> definitions);
 
-// Draft 2020-12 schema of a registered type, or of a Converter<T> that defines schema().
-// Only the outermost call sets $schema. Call of<U>() from inside Converter<T>::schema() for another type.
+// Draft 2020-12 schema of a registered type, of a Converter<T> that defines schema(), or of JW_JSON_SCHEMA.
+// Only the outermost call sets $schema. Call of<U>() from inside Converter<T>::schema() or a schema override for another type.
 template <class T> jw::Value jw::schema::of();
 
 // Same document as of<T>(). Every object property is left out of required, including nested objects and $defs.
@@ -661,7 +668,7 @@ origin
 
 ### JSON Schema
 
-`jw::schema::of<T>()` returns a JSON Schema draft 2020-12 document. Types registered with `JW_JSON_OBJECT`, `JW_JSON_OBJECT_DERIVED`, `JW_JSON_ARRAY`, `JW_JSON_ARRAY_DERIVED`, `JW_JSON_ENUM`, `JW_JSON_VARIANT_TAG`, or `JW_JSON_VARIANT_KEY` need no extra registration. Only the outermost `of<T>()` sets `$schema`.
+`jw::schema::of<T>()` returns a JSON Schema draft 2020-12 document. Types registered with `JW_JSON_OBJECT`, `JW_JSON_OBJECT_DERIVED`, `JW_JSON_ARRAY`, `JW_JSON_ARRAY_DERIVED`, `JW_JSON_ENUM`, `JW_JSON_VARIANT_TAG`, or `JW_JSON_VARIANT_KEY` need no extra registration. `JW_JSON_SCHEMA` replaces that schema and leaves encode, decode, and override in place. Only the outermost `of<T>()` sets `$schema`.
 
 `jw::schema::optional_of<T>()` is that same document with every object property left out of `required`, including nested objects and `$defs`, while variant tag and key names stay required and field types and tuple `minItems` stay the same.
 
@@ -798,6 +805,16 @@ std::string text = jw::stringify(schema, true);
 }
 ```
 
+`JW_JSON_SCHEMA` can replace that document, or start from the generated body and add keywords. Reading and writing still follow the registration.
+
+```cpp
+JW_JSON_SCHEMA(User, [] {
+    jw::Value schema = jw::Converter<User>::schema();
+    schema.set("additionalProperties", false);
+    return schema;
+}())
+```
+
 | Registration | JSON Schema |
 | --- | --- |
 | `JW_JSON_OBJECT` | `"type": "object"`. `properties` follow registration order. A field that is not `std::optional` is listed in `required`. A `std::optional` field is left out of `required` and accepts the inner type or null, because a missing key and JSON null both read as `nullopt`. Extra keys stay allowed. |
@@ -814,6 +831,7 @@ std::string text = jw::stringify(schema, true);
 | `std::map`, `std::vector<std::pair>` | Object whose `additionalProperties` is the value schema. |
 | Type that contains itself | The nested occurrence, such as `std::vector<Node> children` on a `Node`, is a `$ref` into `$defs`. The macros store the type name for `title` and for that `$defs` key. |
 | Traits specialization without `type_name()` | Schema with no title. A recursive type still needs the name. |
+| `JW_JSON_SCHEMA` | The expression replaces the schema body. Encode, decode, and override stay on the registration or `Converter`. A title is present only when the expression sets one. `Converter<Type>::schema()` is the generated body. Nested `schema::of<Type>()` inside that expression is a `$ref`. |
 
 ```cpp
 jw::schema::object({
@@ -852,7 +870,7 @@ jw::Value tree = jw::schema::defs(node, {{"Node", node}});
 | `jw::schema::ref(name)` | `{"$ref": "#/$defs/name"}`. `ref("Node")` is `#/$defs/Node`. `~` and `/` in the name are escaped only inside the pointer. |
 | `jw::schema::ref(name, origin)` | `{"$ref": "origin#/$defs/name"}`. `ref("Node", "tree.json")` is `tree.json#/$defs/Node`. `origin` is the document URI without a fragment. |
 | `jw::schema::defs(schema, entries)` | The schema plus `$defs`. |
-| `jw::schema::of<T>()` | The schema of a registered type. Only the outermost call sets `$schema`. Inside `Converter<T>::schema()`, call `of<T>()` for another registered type. |
+| `jw::schema::of<T>()` | The schema of a registered type, or the `JW_JSON_SCHEMA` replacement. Only the outermost call sets `$schema`. Inside `Converter<T>::schema()` or a schema override, call `of<U>()` for another type. |
 | `jw::schema::optional_of<T>()` | The same schema as `of<T>()`, with every object property left out of `required`, including nested objects and `$defs`. Variant tag and key names stay required. Field types and tuple `minItems` stay the same. |
 
 ### Partial override
