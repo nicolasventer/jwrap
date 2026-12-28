@@ -17,6 +17,7 @@ jwrap is a **C++ library** that lets you **read and write JSON** and convert bet
 - Tuple fields registered with `JW_JSON_ARRAY` (up to 32 fields), or `JW_JSON_ARRAY_DERIVED` to append a derived tuple's positions after one public base. The minimum length runs through the last field that is not `std::optional`, and each position is labeled with `description`
 - Enums registered with `JW_JSON_ENUM` (up to 32 enumerators). A registered name is a JSON string. A JSON integer is the underlying value, including one that is not registered, and that value is written as the integer
 - `std::variant` registered with `JW_JSON_VARIANT_TAG` (a field value selects the alternative) or `JW_JSON_VARIANT_KEY` (a single key selects it), up to 32 alternatives. The type is a using-alias or a class that publicly inherits `std::variant`
+- Wrapper types declared with `JW_JSON_CREATE_TYPE`. The struct holds a private `data` field of the parsed type, constructs from that type, converts back through `const` reference, and reads and writes JSON as that type. The schema argument is the document `jw::schema::of<T>()` returns
 - JSON Schema draft 2020-12 from those registrations through `jw::schema::of<T>()`, or from `Converter<T>::schema()`
 - Optional parse flags for comments and trailing commas
 - Compact output, 4-space pretty print, and 2-space pretty print
@@ -305,6 +306,10 @@ JW_JSON_VARIANT_TAG(Variant, tag, name, ...)
 // The type is a using-alias or a class that publicly inherits std::variant. A comma in that type splits the macro.
 JW_JSON_VARIANT_KEY(Variant, name, ...)
 
+// Declare Type as a wrapper around the parsed type. Call at global scope.
+// JSON follows the parsed type. schema::of<Type>() returns the last argument.
+JW_JSON_CREATE_TYPE(Type, parsed, ..., schema)
+
 // Specialize in namespace jw for a type the macros do not cover.
 // encode builds JSON, decode reads it, override_decode applies a partial update, and schema() feeds schema::of<T>().
 template <> struct jw::Converter<T>
@@ -516,6 +521,17 @@ struct Place : std::variant<Address, Point> {
 };
 
 JW_JSON_VARIANT_KEY(Place, address, point)
+
+JW_JSON_CREATE_TYPE(Email, std::string, jw::schema::ref("KnownEmail"))
+
+JW_JSON_CREATE_TYPE(Age, int, [] {
+    jw::Value schema = jw::schema::integer();
+    schema.set("minimum", 18);
+    schema.set("maximum", 99);
+    return schema;
+}())
+
+JW_JSON_CREATE_TYPE(Tags, std::vector<std::string>, jw::schema::array(jw::schema::string(), 0, 5))
 ```
 
 | Definition | C++ | JSON |
@@ -528,6 +544,11 @@ JW_JSON_VARIANT_KEY(Place, address, point)
 | `JW_JSON_VARIANT_TAG(Shape, type, circle, rect)` | `Shape{Circle{0.5}}`<br />`Shape{Rect{2, 3}}`<br />`Shape{Circle{0.5}}`<br />`Shape`<br />`Shape` | `{"type": "circle", "radius": 0.5}`<br />`{"type": "rect", "w": 2, "h": 3}`<br />`{"radius": 0.5, "type": "circle"}`<br />`missing_key`<br />`type_error` |
 | `JW_JSON_VARIANT_KEY(Setting, number, text)` | `Setting{1}`<br />`Setting{"hi"}`<br />`Setting` | `{"number": 1}`<br />`{"text": "hi"}`<br />`type_error` |
 | `JW_JSON_VARIANT_KEY(Place, address, point)` | `Place{Address{"Singapore", 123456}}`<br />`Place{Point{1, 2, std::nullopt}}` | `{"address": {"city": "Singapore", "zip": 123456}}`<br />`{"point": [1, 2]}` |
+| `JW_JSON_CREATE_TYPE(Email, std::string, jw::schema::ref("KnownEmail"))` | `Email{std::string{"ada@example.com"}}`<br />`Email` | `"ada@example.com"`<br />`type_error` |
+| `JW_JSON_CREATE_TYPE(Age, int, ...)` | `Age{30}` | `30` |
+| `JW_JSON_CREATE_TYPE(Tags, std::vector<std::string>, jw::schema::array(jw::schema::string(), 0, 5))` | `Tags{std::vector<std::string>{"cpp", "json"}}` | `["cpp", "json"]` |
+
+`Email` converts from and to `std::string`. `const std::string& text = email;` binds to the private field. Decode still accepts any JSON string; jwrap does not check the value against the schema. The same is true for `Age`: the schema is `{"type":"integer","minimum":18,"maximum":99}`, and any JSON integer still decodes.
 
 ### Custom converter
 
@@ -661,7 +682,7 @@ origin
 
 ### JSON Schema
 
-`jw::schema::of<T>()` returns a JSON Schema draft 2020-12 document. Types registered with `JW_JSON_OBJECT`, `JW_JSON_OBJECT_DERIVED`, `JW_JSON_ARRAY`, `JW_JSON_ARRAY_DERIVED`, `JW_JSON_ENUM`, `JW_JSON_VARIANT_TAG`, or `JW_JSON_VARIANT_KEY` need no extra registration. Only the outermost `of<T>()` sets `$schema`.
+`jw::schema::of<T>()` returns a JSON Schema draft 2020-12 document. Types registered with `JW_JSON_OBJECT`, `JW_JSON_OBJECT_DERIVED`, `JW_JSON_ARRAY`, `JW_JSON_ARRAY_DERIVED`, `JW_JSON_ENUM`, `JW_JSON_VARIANT_TAG`, `JW_JSON_VARIANT_KEY`, or `JW_JSON_CREATE_TYPE` need no extra registration. Only the outermost `of<T>()` sets `$schema`.
 
 `jw::schema::optional_of<T>()` is that same document with every object property left out of `required`, including nested objects and `$defs`, while variant tag and key names stay required and field types and tuple `minItems` stay the same.
 
@@ -807,6 +828,7 @@ std::string text = jw::stringify(schema, true);
 | `JW_JSON_ENUM` | `anyOf` of a string `enum` of the registered names, in registration order, and `{"type": "integer"}`. Any integer is accepted. |
 | `JW_JSON_VARIANT_TAG` | `oneOf`. Each branch is that alternative's object schema plus a `const` tag, and the tag is required. An alternative that does not encode as an object throws `jw::type_error` while the schema is built. |
 | `JW_JSON_VARIANT_KEY` | `oneOf` of single-key objects. Each branch sets `additionalProperties` to false. |
+| `JW_JSON_CREATE_TYPE` | The schema argument, as written. `JW_JSON_CREATE_TYPE(Email, std::string, jw::schema::ref("KnownEmail"))` is `{"$ref": "#/$defs/KnownEmail"}`. |
 | Class that inherits `std::variant` | Still `oneOf`, under its own `title`. |
 | `std::vector` | Array of the element schema. |
 | `std::set` | Array of the element schema with `uniqueItems` true. |

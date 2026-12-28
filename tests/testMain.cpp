@@ -474,6 +474,24 @@ struct Item : std::variant<std::string, Repeat>
 
 JW_JSON_VARIANT_KEY(Item, text, repeat)
 
+JW_JSON_CREATE_TYPE(Email, std::string, jw::schema::ref("KnownEmail"))
+
+JW_JSON_CREATE_TYPE(Age, int, [] {
+	jw::Value schema = jw::schema::integer();
+	schema.set("minimum", 18);
+	schema.set("maximum", 99);
+	return schema;
+}())
+
+JW_JSON_CREATE_TYPE(Tags, std::vector<std::string>, jw::schema::array(jw::schema::string(), 0, 5))
+
+struct Mailbox
+{
+	Email email;
+};
+
+JW_JSON_OBJECT(Mailbox, email)
+
 TEST_CASE("parse errors and read flags")
 {
 	CHECK_THROWS_AS(jw::parse("{"), jw::parse_error);
@@ -1600,4 +1618,64 @@ TEST_CASE("get_overridden_from_json returns a copy")
 	const Person bare = jw::from_json<Person>(jw::parse(R"({"name":"Ada","age":30})"));
 	CHECK_THROWS_AS(jw::get_overridden_from_json(bare, jw::parse(R"({"home":{"city":"Oslo"}})")), jw::missing_key);
 	CHECK(jw::to_value(bare).dump() == R"({"name":"Ada","age":30})");
+}
+
+TEST_CASE("types created with JW_JSON_CREATE_TYPE wrap the parsed type")
+{
+	Email email = std::string{"ada@example.com"};
+	const std::string& email_text = email;
+	CHECK(email_text == "ada@example.com");
+	email = std::string{"bea@example.com"};
+	CHECK(static_cast<const std::string&>(email) == "bea@example.com");
+
+	CHECK(jw::to_value(email).dump() == R"("bea@example.com")");
+	CHECK(static_cast<const std::string&>(jw::from_json<Email>(jw::parse(R"("cara@example.com")")))
+		== "cara@example.com");
+	CHECK_THROWS_AS(jw::from_json<Email>(jw::parse("1")), jw::type_error);
+
+	jw::override_from_json(email, jw::parse(R"("dee@example.com")"));
+	CHECK(static_cast<const std::string&>(email) == "dee@example.com");
+
+	const auto email_schema = jw::schema::of<Email>();
+	CHECK(email_schema.get<std::string>("$schema") == "https://json-schema.org/draft/2020-12/schema");
+	CHECK(email_schema.get<std::string>("$ref") == "#/$defs/KnownEmail");
+
+	const Mailbox mailbox = jw::from_json<Mailbox>(jw::parse(R"({"email":"ada@example.com"})"));
+	CHECK(static_cast<const std::string&>(mailbox.email) == "ada@example.com");
+	CHECK(jw::to_value(mailbox).dump() == R"({"email":"ada@example.com"})");
+	CHECK(jw::schema::of<Mailbox>()["properties"]["email"].get<std::string>("$ref") == "#/$defs/KnownEmail");
+
+	Age age = 30;
+	const int& years = age;
+	CHECK(years == 30);
+	age = 41;
+	CHECK(static_cast<const int&>(age) == 41);
+	CHECK(jw::to_value(age).dump() == "41");
+	CHECK(static_cast<const int&>(jw::from_json<Age>(jw::parse("22"))) == 22);
+	CHECK_THROWS_AS(jw::from_json<Age>(jw::parse(R"("22")")), jw::type_error);
+	jw::override_from_json(age, jw::parse("18"));
+	CHECK(static_cast<const int&>(age) == 18);
+
+	const auto age_schema = jw::schema::of<Age>();
+	CHECK(age_schema.get<std::string>("type") == "integer");
+	CHECK(age_schema.get<int>("minimum") == 18);
+	CHECK(age_schema.get<int>("maximum") == 99);
+
+	Tags tags = std::vector<std::string>{"cpp", "json"};
+	const std::vector<std::string>& list = tags;
+	CHECK(list.size() == 2);
+	CHECK(list.at(0) == "cpp");
+	tags = std::vector<std::string>{"wrap"};
+	CHECK(jw::to_value(tags).dump() == R"(["wrap"])");
+	const Tags parsed_tags = jw::from_json<Tags>(jw::parse(R"(["cpp","json"])"));
+	CHECK(static_cast<const std::vector<std::string>&>(parsed_tags).at(1) == "json");
+	CHECK_THROWS_AS(jw::from_json<Tags>(jw::parse(R"("cpp")")), jw::type_error);
+	jw::override_from_json(tags, jw::parse(R"(["json"])"));
+	CHECK(static_cast<const std::vector<std::string>&>(tags).at(0) == "json");
+
+	const auto tags_schema = jw::schema::of<Tags>();
+	CHECK(tags_schema.get<std::string>("type") == "array");
+	CHECK(tags_schema["items"].get<std::string>("type") == "string");
+	CHECK(tags_schema.get<int>("minItems") == 0);
+	CHECK(tags_schema.get<int>("maxItems") == 5);
 }

@@ -518,7 +518,7 @@ namespace jw
 		static_assert(!std::is_same_v<T, T>,
 			"No jw::Converter available for this type. "
 			"Use JW_JSON_OBJECT, JW_JSON_OBJECT_DERIVED, JW_JSON_ARRAY, JW_JSON_ARRAY_DERIVED, JW_JSON_ENUM, "
-			"JW_JSON_VARIANT_TAG, JW_JSON_VARIANT_KEY, or define a Converter specialization.");
+			"JW_JSON_VARIANT_TAG, JW_JSON_VARIANT_KEY, JW_JSON_CREATE_TYPE, or define a Converter specialization.");
 	};
 
 	namespace detail
@@ -2873,3 +2873,64 @@ namespace jw
 			}                                                                                                               \
 		};                                                                                                                  \
 	}
+
+#define JW_DETAIL_UNPAREN(...) __VA_ARGS__
+
+#define JW_DETAIL_CREATE_TYPE(TYPE, DATA, SCHEMA)                                                                      \
+	struct TYPE                                                                                                        \
+	{                                                                                                                  \
+		TYPE() = default;                                                                                              \
+		TYPE(JW_DETAIL_UNPAREN DATA value)                                                                             \
+			: data(std::move(value))                                                                                   \
+		{                                                                                                              \
+		}                                                                                                              \
+		TYPE& operator=(JW_DETAIL_UNPAREN DATA value)                                                                  \
+		{                                                                                                              \
+			data = std::move(value);                                                                                   \
+			return *this;                                                                                              \
+		}                                                                                                              \
+		operator const JW_DETAIL_UNPAREN DATA&() const { return data; }                                                \
+                                                                                                                       \
+	private:                                                                                                           \
+		JW_DETAIL_UNPAREN DATA data;                                                                                   \
+	};                                                                                                                 \
+	namespace jw                                                                                                       \
+	{                                                                                                                  \
+		template <> struct Converter<TYPE>                                                                             \
+		{                                                                                                              \
+			static Value encode(const TYPE& value)                                                                     \
+			{                                                                                                          \
+				return to_value(static_cast<const JW_DETAIL_UNPAREN DATA&>(value));                                    \
+			}                                                                                                          \
+			static TYPE decode(const Value& value) { return TYPE(from_json<JW_DETAIL_UNPAREN DATA>(value)); }          \
+			static void override_decode(TYPE& data, const Value& value)                                                \
+			{                                                                                                          \
+				JW_DETAIL_UNPAREN DATA inner = static_cast<const JW_DETAIL_UNPAREN DATA&>(data);                       \
+				override_from_json(inner, value);                                                                      \
+				data = std::move(inner);                                                                               \
+			}                                                                                                          \
+			static Value schema() { return SCHEMA; }                                                                   \
+		};                                                                                                             \
+	}
+
+#define JW_DETAIL_CREATE_2(TYPE, a, schema) JW_DETAIL_CREATE_TYPE(TYPE, (a), schema)
+#define JW_DETAIL_CREATE_3(TYPE, a, b, schema) JW_DETAIL_CREATE_TYPE(TYPE, (a, b), schema)
+#define JW_DETAIL_CREATE_4(TYPE, a, b, c, schema) JW_DETAIL_CREATE_TYPE(TYPE, (a, b, c), schema)
+#define JW_DETAIL_CREATE_5(TYPE, a, b, c, d, schema) JW_DETAIL_CREATE_TYPE(TYPE, (a, b, c, d), schema)
+#define JW_DETAIL_CREATE_6(TYPE, a, b, c, d, e, schema) JW_DETAIL_CREATE_TYPE(TYPE, (a, b, c, d, e), schema)
+#define JW_DETAIL_CREATE_7(TYPE, a, b, c, d, e, f, schema) JW_DETAIL_CREATE_TYPE(TYPE, (a, b, c, d, e, f), schema)
+#define JW_DETAIL_CREATE_8(TYPE, a, b, c, d, e, f, g, schema) JW_DETAIL_CREATE_TYPE(TYPE, (a, b, c, d, e, f, g), schema)
+#define JW_DETAIL_CREATE_9(TYPE, a, b, c, d, e, f, g, h, schema) \
+	JW_DETAIL_CREATE_TYPE(TYPE, (a, b, c, d, e, f, g, h), schema)
+
+#define JW_DETAIL_CREATE_NARGS_(_1, _2, _3, _4, _5, _6, _7, _8, _9, N, ...) N
+#define JW_DETAIL_CREATE_NARGS(...) JW_DETAIL_CREATE_NARGS_(__VA_ARGS__, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0)
+#define JW_DETAIL_CREATE_CAT(a, b) JW_DETAIL_CREATE_CAT_(a, b)
+#define JW_DETAIL_CREATE_CAT_(a, b) a##b
+#define JW_DETAIL_CREATE_DISPATCH(N) JW_DETAIL_CREATE_CAT(JW_DETAIL_CREATE_, N)
+#define JW_DETAIL_CREATE_EXPAND(x) x
+
+// Declare Type as a wrapper around the parsed type. Call at global scope.
+// JSON follows the parsed type. schema::of<Type>() returns the last argument.
+#define JW_JSON_CREATE_TYPE(TYPE, ...)                                                                               \
+	JW_DETAIL_CREATE_EXPAND(JW_DETAIL_CREATE_DISPATCH(JW_DETAIL_CREATE_NARGS(__VA_ARGS__)))(TYPE, __VA_ARGS__)
