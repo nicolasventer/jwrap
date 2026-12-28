@@ -569,51 +569,266 @@ namespace jw
 			bool required = true;
 		};
 
+		class builder_base
+		{
+		};
+
+		template <class Derived> class options : public builder_base
+		{
+		protected:
+			Value schema_;
+
+			Derived& self() { return static_cast<Derived&>(*this); }
+
+		public:
+			explicit options(Value schema) : schema_(std::move(schema)) {}
+
+			operator Value() const { return schema_; }
+
+			Derived& title(const char* text)
+			{
+				schema_.set("title", text);
+				return self();
+			}
+
+			Derived& title(const std::string& text)
+			{
+				schema_.set("title", text);
+				return self();
+			}
+
+			Derived& description(const char* text)
+			{
+				schema_.set("description", text);
+				return self();
+			}
+
+			Derived& description(const std::string& text)
+			{
+				schema_.set("description", text);
+				return self();
+			}
+
+			template <class T> Derived& default_value(const T& value)
+			{
+				schema_.set("default", value);
+				return self();
+			}
+
+			template <class T> Derived& constant(const T& value)
+			{
+				schema_.set("const", value);
+				return self();
+			}
+		};
+
+		class generic_schema : public options<generic_schema>
+		{
+		public:
+			using options<generic_schema>::options;
+		};
+
+		class integer_schema : public options<integer_schema>
+		{
+		public:
+			using options<integer_schema>::options;
+
+			template <class T> integer_schema& minimum(T value)
+			{
+				schema_.set("minimum", value);
+				return *this;
+			}
+
+			template <class T> integer_schema& maximum(T value)
+			{
+				schema_.set("maximum", value);
+				return *this;
+			}
+
+			template <class T> integer_schema& exclusive_minimum(T value)
+			{
+				schema_.set("exclusiveMinimum", value);
+				return *this;
+			}
+
+			template <class T> integer_schema& exclusive_maximum(T value)
+			{
+				schema_.set("exclusiveMaximum", value);
+				return *this;
+			}
+
+			template <class T> integer_schema& multiple_of(T value)
+			{
+				schema_.set("multipleOf", value);
+				return *this;
+			}
+		};
+
+		class number_schema : public options<number_schema>
+		{
+		public:
+			using options<number_schema>::options;
+
+			template <class T> number_schema& minimum(T value)
+			{
+				schema_.set("minimum", value);
+				return *this;
+			}
+
+			template <class T> number_schema& maximum(T value)
+			{
+				schema_.set("maximum", value);
+				return *this;
+			}
+
+			template <class T> number_schema& exclusive_minimum(T value)
+			{
+				schema_.set("exclusiveMinimum", value);
+				return *this;
+			}
+
+			template <class T> number_schema& exclusive_maximum(T value)
+			{
+				schema_.set("exclusiveMaximum", value);
+				return *this;
+			}
+
+			template <class T> number_schema& multiple_of(T value)
+			{
+				schema_.set("multipleOf", value);
+				return *this;
+			}
+		};
+
+		class string_schema : public options<string_schema>
+		{
+		public:
+			using options<string_schema>::options;
+
+			string_schema& min_length(std::size_t value)
+			{
+				schema_.set("minLength", value);
+				return *this;
+			}
+
+			string_schema& max_length(std::size_t value)
+			{
+				schema_.set("maxLength", value);
+				return *this;
+			}
+
+			string_schema& pattern(const char* value)
+			{
+				schema_.set("pattern", value);
+				return *this;
+			}
+
+			string_schema& pattern(const std::string& value)
+			{
+				schema_.set("pattern", value);
+				return *this;
+			}
+		};
+
+		class array_schema : public options<array_schema>
+		{
+		public:
+			using options<array_schema>::options;
+
+			array_schema& min_items(std::size_t value)
+			{
+				schema_.set("minItems", value);
+				return *this;
+			}
+
+			array_schema& max_items(std::size_t value)
+			{
+				schema_.set("maxItems", value);
+				return *this;
+			}
+
+			array_schema& unique_items(bool value = true)
+			{
+				schema_.set("uniqueItems", value);
+				return *this;
+			}
+		};
+
+		class object_schema : public options<object_schema>
+		{
+		public:
+			using options<object_schema>::options;
+
+			object_schema& min_properties(std::size_t value)
+			{
+				schema_.set("minProperties", value);
+				return *this;
+			}
+
+			object_schema& max_properties(std::size_t value)
+			{
+				schema_.set("maxProperties", value);
+				return *this;
+			}
+
+			object_schema& additional_properties(const Value& value)
+			{
+				schema_.set("additionalProperties", value);
+				return *this;
+			}
+
+			object_schema& additional_properties(bool value)
+			{
+				schema_.set("additionalProperties", value);
+				return *this;
+			}
+		};
+
 		// {"type": "string"}
-		inline Value string()
+		inline string_schema string()
 		{
 			Value result = Value::object();
 			result.set("type", "string");
-			return result;
+			return string_schema(std::move(result));
 		}
 
 		// {"type": "boolean"}
-		inline Value boolean()
+		inline generic_schema boolean()
 		{
 			Value result = Value::object();
 			result.set("type", "boolean");
-			return result;
+			return generic_schema(std::move(result));
 		}
 
 		// {"type": "integer"}
-		inline Value integer()
+		inline integer_schema integer()
 		{
 			Value result = Value::object();
 			result.set("type", "integer");
-			return result;
+			return integer_schema(std::move(result));
 		}
 
 		// {"type": "number"}
-		inline Value number()
+		inline number_schema number()
 		{
 			Value result = Value::object();
 			result.set("type", "number");
-			return result;
+			return number_schema(std::move(result));
 		}
 
 		// {"type": "null"}
-		inline Value null()
+		inline generic_schema null()
 		{
 			Value result = Value::object();
 			result.set("type", "null");
-			return result;
+			return generic_schema(std::move(result));
 		}
 
 		// {} Accepts any JSON value.
-		inline Value any() { return Value::object(); }
+		inline generic_schema any() { return generic_schema(Value::object()); }
 
 		// {"type":"array","items":items}. Pass min_length and max_length to add minItems and maxItems.
-		inline Value array(const Value& items,
+		inline array_schema array(const Value& items,
 			std::optional<std::size_t> min_length = std::nullopt,
 			std::optional<std::size_t> max_length = std::nullopt)
 		{
@@ -625,16 +840,16 @@ namespace jw
 
 			if (max_length.has_value()) result.set("maxItems", *max_length);
 
-			return result;
+			return array_schema(std::move(result));
 		}
 
 		// {"type":"object","additionalProperties":value_schema}
-		inline Value map(const Value& value_schema)
+		inline object_schema map(const Value& value_schema)
 		{
 			Value result = Value::object();
 			result.set("type", "object");
 			result.set("additionalProperties", value_schema);
-			return result;
+			return object_schema(std::move(result));
 		}
 
 		// A property for schema::object. The name is listed in required.
@@ -698,47 +913,53 @@ namespace jw
 	{
 
 		// {"type":"object","properties":{...}}, plus required when any field is required.
-		inline Value object(std::initializer_list<field> fields) { return detail::object_schema(fields); }
+		inline object_schema object(std::initializer_list<field> fields)
+		{
+			return object_schema(detail::object_schema(fields));
+		}
 
 		// {"type":"string","enum":[names]}
-		inline Value enumeration(std::initializer_list<const char*> names) { return detail::string_enum(names); }
+		inline string_schema enumeration(std::initializer_list<const char*> names)
+		{
+			return string_schema(detail::string_enum(names));
+		}
 
 		// {"anyOf":[...]}
-		inline Value any_of(std::initializer_list<Value> branches)
+		inline generic_schema any_of(std::initializer_list<Value> branches)
 		{
 			Value options = Value::array();
 
 			for (const Value& branch : branches) options.push(branch);
 
-			return detail::keyword_schema("anyOf", std::move(options));
+			return generic_schema(detail::keyword_schema("anyOf", std::move(options)));
 		}
 
 		// {"oneOf":[...]}
-		inline Value one_of(std::initializer_list<Value> branches)
+		inline generic_schema one_of(std::initializer_list<Value> branches)
 		{
 			Value options = Value::array();
 
 			for (const Value& branch : branches) options.push(branch);
 
-			return detail::keyword_schema("oneOf", std::move(options));
+			return generic_schema(detail::keyword_schema("oneOf", std::move(options)));
 		}
 
 		// {"allOf":[...]}
-		inline Value all_of(std::initializer_list<Value> branches)
+		inline generic_schema all_of(std::initializer_list<Value> branches)
 		{
 			Value options = Value::array();
 
 			for (const Value& branch : branches) options.push(branch);
 
-			return detail::keyword_schema("allOf", std::move(options));
+			return generic_schema(detail::keyword_schema("allOf", std::move(options)));
 		}
 
 		// anyOf of that schema and {"type":"null"}.
-		inline Value nullable(const Value& schema) { return any_of({schema, null()}); }
+		inline generic_schema nullable(const Value& schema) { return any_of({schema, null()}); }
 
 		// {"$ref":"#/$defs/name"}. ~ and / in name are escaped.
 		// origin prepends a document URI: ref("Node", "tree.json") is tree.json#/$defs/Node.
-		inline Value ref(const char* name, const char* origin = nullptr)
+		inline generic_schema ref(const char* name, const char* origin = nullptr)
 		{
 			std::string escaped;
 			escaped.reserve(std::strlen(name));
@@ -755,7 +976,7 @@ namespace jw
 
 			Value result = Value::object();
 			result.set("$ref", pointer);
-			return result;
+			return generic_schema(std::move(result));
 		}
 
 		// The schema plus $defs built from the name/schema pairs. An empty list returns schema unchanged.
@@ -1350,6 +1571,7 @@ namespace jw
 	template <class T> Value to_value(const T& value)
 	{
 		if constexpr (std::is_array_v<T>) return Converter<T>::encode(value);
+		else if constexpr (std::is_base_of_v<schema::builder_base, std::decay_t<T>>) return static_cast<Value>(value);
 		else return Converter<std::decay_t<T>>::encode(value);
 	}
 

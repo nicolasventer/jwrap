@@ -320,30 +320,33 @@ template <> struct jw::Converter<T>
 	static jw::Value schema();
 };
 
-// {"type": "string"}
+// {"type": "string"}. Chain min_length, max_length, pattern, title, description, default_value, or constant.
 jw::Value jw::schema::string();
 
-// {"type": "boolean"}
+// {"type": "boolean"}. Chain title, description, default_value, or constant.
 jw::Value jw::schema::boolean();
 
-// {"type": "integer"}
+// {"type": "integer"}. Chain minimum, maximum, exclusive_minimum, exclusive_maximum, multiple_of, title, description, default_value, or constant.
+// Example: jw::schema::integer().minimum(0).maximum(5)
 jw::Value jw::schema::integer();
 
-// {"type": "number"}
+// {"type": "number"}. Chain minimum, maximum, exclusive_minimum, exclusive_maximum, multiple_of, title, description, default_value, or constant.
 jw::Value jw::schema::number();
 
-// {"type": "null"}
+// {"type": "null"}. Chain title, description, default_value, or constant.
 jw::Value jw::schema::null();
 
-// {} Accepts any JSON value.
+// {} Accepts any JSON value. Chain title, description, default_value, or constant.
 jw::Value jw::schema::any();
 
 // {"type":"array","items":items}. Pass min_length and max_length to add minItems and maxItems.
+// Chain min_items, max_items, unique_items, title, description, default_value, or constant.
 jw::Value jw::schema::array(const jw::Value& items,
 	std::optional<std::size_t> min_length = std::nullopt,
 	std::optional<std::size_t> max_length = std::nullopt);
 
 // {"type":"object","additionalProperties":value_schema}
+// Chain min_properties, max_properties, title, description, default_value, or constant.
 jw::Value jw::schema::map(const jw::Value& value_schema);
 
 // A property for schema::object. The name is listed in required.
@@ -355,25 +358,28 @@ jw::schema::field jw::schema::required(const char* name, jw::Value schema);
 jw::schema::field jw::schema::optional(const char* name, jw::Value schema);
 
 // {"type":"object","properties":{...}}, plus required when any field is required.
+// Chain min_properties, max_properties, additional_properties, title, description, default_value, or constant.
 jw::Value jw::schema::object(std::initializer_list<jw::schema::field> fields);
 
 // {"type":"string","enum":[names]}
+// Chain min_length, max_length, pattern, title, description, default_value, or constant.
 jw::Value jw::schema::enumeration(std::initializer_list<const char*> names);
 
-// {"anyOf":[...]}
+// {"anyOf":[...]}. Chain title, description, default_value, or constant.
 jw::Value jw::schema::any_of(std::initializer_list<jw::Value> branches);
 
-// {"oneOf":[...]}
+// {"oneOf":[...]}. Chain title, description, default_value, or constant.
 jw::Value jw::schema::one_of(std::initializer_list<jw::Value> branches);
 
-// {"allOf":[...]}
+// {"allOf":[...]}. Chain title, description, default_value, or constant.
 jw::Value jw::schema::all_of(std::initializer_list<jw::Value> branches);
 
-// anyOf of that schema and {"type":"null"}.
+// anyOf of that schema and {"type":"null"}. Chain title, description, default_value, or constant.
 jw::Value jw::schema::nullable(const jw::Value& schema);
 
 // {"$ref":"#/$defs/name"}. ~ and / in name are escaped.
 // origin prepends a document URI: ref("Node", "tree.json") is tree.json#/$defs/Node.
+// Chain title, description, default_value, or constant.
 jw::Value jw::schema::ref(const char* name, const char* origin = nullptr);
 
 // The schema plus $defs built from the name/schema pairs. An empty list returns schema unchanged.
@@ -524,12 +530,7 @@ JW_JSON_VARIANT_KEY(Place, address, point)
 
 JW_JSON_CREATE_TYPE(Email, std::string, jw::schema::ref("KnownEmail"))
 
-JW_JSON_CREATE_TYPE(Age, int, [] {
-    jw::Value schema = jw::schema::integer();
-    schema.set("minimum", 18);
-    schema.set("maximum", 99);
-    return schema;
-}())
+JW_JSON_CREATE_TYPE(Age, int, jw::schema::integer().minimum(18).maximum(99))
 
 JW_JSON_CREATE_TYPE(Tags, std::vector<std::string>, jw::schema::array(jw::schema::string(), 0, 5))
 ```
@@ -853,26 +854,80 @@ jw::Value node = jw::schema::object({
 jw::Value tree = jw::schema::defs(node, {{"Node", node}});
 ```
 
+Helpers convert to `jw::Value`. Options are chained on the builder. `default` and `const` are C++ keywords, so those methods are `default_value` and `constant`.
+
+```cpp
+// {"type":"integer"}
+jw::Value plain = jw::schema::integer();
+
+// {"type":"integer","minimum":0,"maximum":5}
+jw::Value score = jw::schema::integer().minimum(0).maximum(5);
+
+// {"type":"integer","minimum":18,"maximum":99,"title":"Age","description":"Years","default":30}
+jw::Value age = jw::schema::integer()
+    .minimum(18)
+    .maximum(99)
+    .title("Age")
+    .description("Years")
+    .default_value(30);
+
+// {"type":"number","exclusiveMinimum":0,"multipleOf":0.5}
+jw::Value step = jw::schema::number().exclusive_minimum(0).multiple_of(0.5);
+
+// {"type":"string","minLength":1,"maxLength":32,"pattern":"^[A-Za-z]+$"}
+jw::Value name = jw::schema::string().min_length(1).max_length(32).pattern("^[A-Za-z]+$");
+
+// {"type":"boolean","default":false}
+jw::Value flag = jw::schema::boolean().default_value(false);
+
+// {"type":"string","enum":["Admin","Member"],"title":"Role"}
+jw::Value role = jw::schema::enumeration({"Admin", "Member"}).title("Role");
+
+// {"type":"array","items":{"type":"string"},"minItems":1,"maxItems":5,"uniqueItems":true}
+jw::Value tags = jw::schema::array(jw::schema::string())
+    .min_items(1)
+    .max_items(5)
+    .unique_items(true);
+
+// Existing positional bounds still work, then more options can follow.
+jw::Value pair = jw::schema::array(jw::schema::integer(), 2, 2).title("Point");
+
+// {"type":"object","properties":{...},"required":["name"],"additionalProperties":false,"minProperties":1}
+jw::Value user = jw::schema::object({
+    jw::schema::required("name", jw::schema::string().min_length(1)),
+    jw::schema::optional("nickname", jw::schema::nullable(jw::schema::string().max_length(16))),
+}).additional_properties(false).min_properties(1);
+
+// {"type":"object","additionalProperties":{"type":"integer"},"maxProperties":8}
+jw::Value counts = jw::schema::map(jw::schema::integer()).max_properties(8);
+
+// Common options also work on combinators and refs.
+jw::Value id = jw::schema::any_of({jw::schema::integer(), jw::schema::string()}).title("Id");
+jw::Value node = jw::schema::ref("Node").description("Child node");
+
+JW_JSON_CREATE_TYPE(Age, int, jw::schema::integer().minimum(18).maximum(99))
+```
+
 | Function | JSON Schema |
 | --- | --- |
-| `jw::schema::string()` | `{"type": "string"}` |
-| `jw::schema::boolean()` | `{"type": "boolean"}` |
-| `jw::schema::integer()` | `{"type": "integer"}` |
-| `jw::schema::number()` | `{"type": "number"}` |
-| `jw::schema::null()` | `{"type": "null"}` |
-| `jw::schema::any()` | `{}` |
-| `jw::schema::array(items)` | `{"type": "array", "items": items}`. A minimum and a maximum add `minItems` and `maxItems`. The converter `Point` is `jw::schema::array(jw::schema::integer(), 2, 2)`. |
-| `jw::schema::map(value)` | `{"type": "object", "additionalProperties": value}` |
-| `jw::schema::enumeration(names)` | `{"type": "string", "enum": [...]}` |
-| `jw::schema::any_of(...)` | `{"anyOf": [...]}` |
-| `jw::schema::one_of(...)` | `{"oneOf": [...]}` |
-| `jw::schema::all_of(...)` | `{"allOf": [...]}` |
-| `jw::schema::nullable(schema)` | `anyOf` of that schema and `{"type": "null"}` |
+| `jw::schema::string()` | `{"type": "string"}`. Chain `min_length`, `max_length`, `pattern`, `title`, `description`, `default_value`, or `constant`. |
+| `jw::schema::boolean()` | `{"type": "boolean"}`. Chain `title`, `description`, `default_value`, or `constant`. |
+| `jw::schema::integer()` | `{"type": "integer"}`. Chain `minimum`, `maximum`, `exclusive_minimum`, `exclusive_maximum`, `multiple_of`, `title`, `description`, `default_value`, or `constant`. |
+| `jw::schema::number()` | `{"type": "number"}`. Chain `minimum`, `maximum`, `exclusive_minimum`, `exclusive_maximum`, `multiple_of`, `title`, `description`, `default_value`, or `constant`. |
+| `jw::schema::null()` | `{"type": "null"}`. Chain `title`, `description`, `default_value`, or `constant`. |
+| `jw::schema::any()` | `{}`. Chain `title`, `description`, `default_value`, or `constant`. |
+| `jw::schema::array(items)` | `{"type": "array", "items": items}`. A minimum and a maximum add `minItems` and `maxItems`. The converter `Point` is `jw::schema::array(jw::schema::integer(), 2, 2)`. Chain `min_items`, `max_items`, `unique_items`, `title`, `description`, `default_value`, or `constant`. |
+| `jw::schema::map(value)` | `{"type": "object", "additionalProperties": value}`. Chain `min_properties`, `max_properties`, `title`, `description`, `default_value`, or `constant`. |
+| `jw::schema::enumeration(names)` | `{"type": "string", "enum": [...]}`. Chain `min_length`, `max_length`, `pattern`, `title`, `description`, `default_value`, or `constant`. |
+| `jw::schema::any_of(...)` | `{"anyOf": [...]}`. Chain `title`, `description`, `default_value`, or `constant`. |
+| `jw::schema::one_of(...)` | `{"oneOf": [...]}`. Chain `title`, `description`, `default_value`, or `constant`. |
+| `jw::schema::all_of(...)` | `{"allOf": [...]}`. Chain `title`, `description`, `default_value`, or `constant`. |
+| `jw::schema::nullable(schema)` | `anyOf` of that schema and `{"type": "null"}`. Chain `title`, `description`, `default_value`, or `constant`. |
 | `jw::schema::required(name, schema)` | A property of `object`. The name is listed in `required`. |
 | `jw::schema::optional(name, schema)` | A property of `object`. The name is left out of `required`. It does not allow null; wrap the field schema in `nullable` for that. |
-| `jw::schema::object(fields)` | `{"type": "object", "properties": {...}}`, plus `required` when any field is required. |
-| `jw::schema::ref(name)` | `{"$ref": "#/$defs/name"}`. `ref("Node")` is `#/$defs/Node`. `~` and `/` in the name are escaped only inside the pointer. |
-| `jw::schema::ref(name, origin)` | `{"$ref": "origin#/$defs/name"}`. `ref("Node", "tree.json")` is `tree.json#/$defs/Node`. `origin` is the document URI without a fragment. |
+| `jw::schema::object(fields)` | `{"type": "object", "properties": {...}}`, plus `required` when any field is required. Chain `min_properties`, `max_properties`, `additional_properties`, `title`, `description`, `default_value`, or `constant`. |
+| `jw::schema::ref(name)` | `{"$ref": "#/$defs/name"}`. `ref("Node")` is `#/$defs/Node`. `~` and `/` in the name are escaped only inside the pointer. Chain `title`, `description`, `default_value`, or `constant`. |
+| `jw::schema::ref(name, origin)` | `{"$ref": "origin#/$defs/name"}`. `ref("Node", "tree.json")` is `tree.json#/$defs/Node`. `origin` is the document URI without a fragment. Chain `title`, `description`, `default_value`, or `constant`. |
 | `jw::schema::defs(schema, entries)` | The schema plus `$defs`. |
 | `jw::schema::of<T>()` | The schema of a registered type. Only the outermost call sets `$schema`. Inside `Converter<T>::schema()`, call `of<T>()` for another registered type. |
 | `jw::schema::optional_of<T>()` | The same schema as `of<T>()`, with every object property left out of `required`, including nested objects and `$defs`. Variant tag and key names stay required. Field types and tuple `minItems` stay the same. |

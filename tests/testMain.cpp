@@ -476,12 +476,7 @@ JW_JSON_VARIANT_KEY(Item, text, repeat)
 
 JW_JSON_CREATE_TYPE(Email, std::string, jw::schema::ref("KnownEmail"))
 
-JW_JSON_CREATE_TYPE(Age, int, [] {
-	jw::Value schema = jw::schema::integer();
-	schema.set("minimum", 18);
-	schema.set("maximum", 99);
-	return schema;
-}())
+JW_JSON_CREATE_TYPE(Age, int, jw::schema::integer().minimum(18).maximum(99))
 
 JW_JSON_CREATE_TYPE(Tags, std::vector<std::string>, jw::schema::array(jw::schema::string(), 0, 5))
 
@@ -1032,32 +1027,32 @@ TEST_CASE("json schema for custom converters and recursive types")
 
 TEST_CASE("json schema helpers")
 {
-	CHECK(jw::schema::string().get<std::string>("type") == "string");
-	CHECK(jw::schema::boolean().get<std::string>("type") == "boolean");
-	CHECK(jw::schema::integer().get<std::string>("type") == "integer");
-	CHECK(jw::schema::number().get<std::string>("type") == "number");
-	CHECK(jw::schema::null().get<std::string>("type") == "null");
-	CHECK_FALSE(jw::schema::any().has_key("type"));
+	CHECK(jw::Value(jw::schema::string()).get<std::string>("type") == "string");
+	CHECK(jw::Value(jw::schema::boolean()).get<std::string>("type") == "boolean");
+	CHECK(jw::Value(jw::schema::integer()).get<std::string>("type") == "integer");
+	CHECK(jw::Value(jw::schema::number()).get<std::string>("type") == "number");
+	CHECK(jw::Value(jw::schema::null()).get<std::string>("type") == "null");
+	CHECK_FALSE(jw::Value(jw::schema::any()).has_key("type"));
 
-	const auto open = jw::schema::array(jw::schema::string());
+	const jw::Value open = jw::schema::array(jw::schema::string());
 	CHECK(open.get<std::string>("type") == "array");
 	CHECK(open["items"].get<std::string>("type") == "string");
 	CHECK_FALSE(open.has_key("minItems"));
 	CHECK_FALSE(open.has_key("maxItems"));
 
-	const auto minimum = jw::schema::array(jw::schema::string(), 1);
+	const jw::Value minimum = jw::schema::array(jw::schema::string(), 1);
 	CHECK(minimum.get<int>("minItems") == 1);
 	CHECK_FALSE(minimum.has_key("maxItems"));
 
-	const auto bounded = jw::schema::array(jw::schema::integer(), 2, 4);
+	const jw::Value bounded = jw::schema::array(jw::schema::integer(), 2, 4);
 	CHECK(bounded.get<int>("minItems") == 2);
 	CHECK(bounded.get<int>("maxItems") == 4);
 
-	const auto maximum = jw::schema::array(jw::schema::string(), std::nullopt, 4);
+	const jw::Value maximum = jw::schema::array(jw::schema::string(), std::nullopt, 4);
 	CHECK_FALSE(maximum.has_key("minItems"));
 	CHECK(maximum.get<int>("maxItems") == 4);
 
-	const auto object = jw::schema::object({
+	const jw::Value object = jw::schema::object({
 		jw::schema::required("name", jw::schema::string()),
 		jw::schema::optional("nickname", jw::schema::nullable(jw::schema::string())),
 	});
@@ -1068,30 +1063,30 @@ TEST_CASE("json schema helpers")
 	CHECK(object["properties"]["nickname"]["anyOf"][0].get<std::string>("type") == "string");
 	CHECK(object["properties"]["nickname"]["anyOf"][1].get<std::string>("type") == "null");
 
-	const auto absent = jw::schema::object({jw::schema::optional("nickname", jw::schema::string())});
+	const jw::Value absent = jw::schema::object({jw::schema::optional("nickname", jw::schema::string())});
 	CHECK_FALSE(absent.has_key("required"));
 
-	CHECK(jw::schema::map(jw::schema::integer())["additionalProperties"].get<std::string>("type") == "integer");
+	CHECK(jw::Value(jw::schema::map(jw::schema::integer()))["additionalProperties"].get<std::string>("type") == "integer");
 
-	const auto names = jw::schema::enumeration({"Admin", "Member"});
+	const jw::Value names = jw::schema::enumeration({"Admin", "Member"});
 	CHECK(names.get<std::string>("type") == "string");
 	CHECK(names["enum"].at<std::string>(0) == "Admin");
 	CHECK(names["enum"].at<std::string>(1) == "Member");
 
-	CHECK(jw::schema::any_of({jw::schema::string(), jw::schema::integer()})["anyOf"].size() == 2);
-	CHECK(jw::schema::one_of({jw::schema::string(), jw::schema::integer()})["oneOf"].size() == 2);
-	CHECK(jw::schema::all_of({jw::schema::string(), jw::schema::integer()})["allOf"].size() == 2);
-	CHECK(jw::schema::nullable(jw::schema::integer())["anyOf"][1].get<std::string>("type") == "null");
+	CHECK(jw::Value(jw::schema::any_of({jw::schema::string(), jw::schema::integer()}))["anyOf"].size() == 2);
+	CHECK(jw::Value(jw::schema::one_of({jw::schema::string(), jw::schema::integer()}))["oneOf"].size() == 2);
+	CHECK(jw::Value(jw::schema::all_of({jw::schema::string(), jw::schema::integer()}))["allOf"].size() == 2);
+	CHECK(jw::Value(jw::schema::nullable(jw::schema::integer()))["anyOf"][1].get<std::string>("type") == "null");
 
-	CHECK(jw::schema::ref("Node").get<std::string>("$ref") == "#/$defs/Node");
-	CHECK(jw::schema::ref("Node", nullptr).get<std::string>("$ref") == "#/$defs/Node");
-	CHECK(jw::schema::ref("Node", "").get<std::string>("$ref") == "#/$defs/Node");
-	CHECK(jw::schema::ref("a/b").get<std::string>("$ref") == "#/$defs/a~1b");
-	CHECK(jw::schema::ref("a~b").get<std::string>("$ref") == "#/$defs/a~0b");
-	CHECK(jw::schema::ref("City", "city.json").get<std::string>("$ref") == "city.json#/$defs/City");
-	CHECK(jw::schema::ref("a/b", "https://example.com/schema.json").get<std::string>("$ref")
+	CHECK(jw::Value(jw::schema::ref("Node")).get<std::string>("$ref") == "#/$defs/Node");
+	CHECK(jw::Value(jw::schema::ref("Node", nullptr)).get<std::string>("$ref") == "#/$defs/Node");
+	CHECK(jw::Value(jw::schema::ref("Node", "")).get<std::string>("$ref") == "#/$defs/Node");
+	CHECK(jw::Value(jw::schema::ref("a/b")).get<std::string>("$ref") == "#/$defs/a~1b");
+	CHECK(jw::Value(jw::schema::ref("a~b")).get<std::string>("$ref") == "#/$defs/a~0b");
+	CHECK(jw::Value(jw::schema::ref("City", "city.json")).get<std::string>("$ref") == "city.json#/$defs/City");
+	CHECK(jw::Value(jw::schema::ref("a/b", "https://example.com/schema.json")).get<std::string>("$ref")
 		== "https://example.com/schema.json#/$defs/a~1b");
-	CHECK(jw::schema::ref("a~b", "dir/tree.json").get<std::string>("$ref") == "dir/tree.json#/$defs/a~0b");
+	CHECK(jw::Value(jw::schema::ref("a~b", "dir/tree.json")).get<std::string>("$ref") == "dir/tree.json#/$defs/a~0b");
 
 	const auto unchanged = jw::schema::defs(jw::schema::string(), {});
 	CHECK_FALSE(unchanged.has_key("$defs"));
@@ -1108,6 +1103,105 @@ TEST_CASE("json schema helpers")
 	CHECK(defs_text.find("\"Node\"") < defs_text.find("\"Leaf\""));
 
 	CHECK_THROWS_AS(jw::schema::defs(jw::array(), {{"A", jw::schema::string()}}), jw::type_error);
+}
+
+TEST_CASE("json schema option builders")
+{
+	const jw::Value score = jw::schema::integer().minimum(0).maximum(5);
+	CHECK(score.get<std::string>("type") == "integer");
+	CHECK(score.get<int>("minimum") == 0);
+	CHECK(score.get<int>("maximum") == 5);
+
+	const jw::Value age = jw::schema::integer()
+		.minimum(18)
+		.maximum(99)
+		.title("Age")
+		.description("Years")
+		.default_value(30);
+	CHECK(age.get<int>("minimum") == 18);
+	CHECK(age.get<int>("maximum") == 99);
+	CHECK(age.get<std::string>("title") == "Age");
+	CHECK(age.get<std::string>("description") == "Years");
+	CHECK(age.get<int>("default") == 30);
+
+	const jw::Value exclusive = jw::schema::integer().exclusive_minimum(0).exclusive_maximum(10).multiple_of(2);
+	CHECK(exclusive.get<int>("exclusiveMinimum") == 0);
+	CHECK(exclusive.get<int>("exclusiveMaximum") == 10);
+	CHECK(exclusive.get<int>("multipleOf") == 2);
+
+	const jw::Value constant = jw::schema::integer().constant(7);
+	CHECK(constant.get<int>("const") == 7);
+
+	const jw::Value step = jw::schema::number().exclusive_minimum(0).multiple_of(0.5).minimum(0.5).maximum(4);
+	CHECK(step.get<std::string>("type") == "number");
+	CHECK(step.get<double>("exclusiveMinimum") == doctest::Approx(0));
+	CHECK(step.get<double>("multipleOf") == doctest::Approx(0.5));
+	CHECK(step.get<double>("minimum") == doctest::Approx(0.5));
+	CHECK(step.get<double>("maximum") == doctest::Approx(4));
+
+	const jw::Value name = jw::schema::string().min_length(1).max_length(32).pattern("^[A-Za-z]+$");
+	CHECK(name.get<int>("minLength") == 1);
+	CHECK(name.get<int>("maxLength") == 32);
+	CHECK(name.get<std::string>("pattern") == "^[A-Za-z]+$");
+
+	const jw::Value flag = jw::schema::boolean().default_value(false).title("Flag");
+	CHECK(flag.get<std::string>("type") == "boolean");
+	CHECK_FALSE(flag.get<bool>("default"));
+	CHECK(flag.get<std::string>("title") == "Flag");
+
+	const jw::Value role = jw::schema::enumeration({"Admin", "Member"}).title("Role").min_length(1);
+	CHECK(role.get<std::string>("title") == "Role");
+	CHECK(role.get<int>("minLength") == 1);
+	CHECK(role["enum"].at<std::string>(0) == "Admin");
+
+	const jw::Value tags = jw::schema::array(jw::schema::string()).min_items(1).max_items(5).unique_items(true);
+	CHECK(tags.get<int>("minItems") == 1);
+	CHECK(tags.get<int>("maxItems") == 5);
+	CHECK(tags.get<bool>("uniqueItems"));
+
+	const jw::Value pair = jw::schema::array(jw::schema::integer(), 2, 2).title("Point");
+	CHECK(pair.get<int>("minItems") == 2);
+	CHECK(pair.get<int>("maxItems") == 2);
+	CHECK(pair.get<std::string>("title") == "Point");
+
+	const jw::Value user = jw::schema::object({
+		jw::schema::required("name", jw::schema::string().min_length(1)),
+		jw::schema::optional("nickname", jw::schema::nullable(jw::schema::string().max_length(16))),
+	}).additional_properties(false).min_properties(1);
+	CHECK(user["properties"]["name"].get<int>("minLength") == 1);
+	CHECK(user["properties"]["nickname"]["anyOf"][0].get<int>("maxLength") == 16);
+	CHECK_FALSE(user.get<bool>("additionalProperties"));
+	CHECK(user.get<int>("minProperties") == 1);
+
+	const jw::Value counts = jw::schema::map(jw::schema::integer()).max_properties(8).min_properties(1);
+	CHECK(counts["additionalProperties"].get<std::string>("type") == "integer");
+	CHECK(counts.get<int>("maxProperties") == 8);
+	CHECK(counts.get<int>("minProperties") == 1);
+
+	const jw::Value extra = jw::schema::object({
+		jw::schema::required("name", jw::schema::string()),
+	}).additional_properties(jw::schema::integer());
+	CHECK(extra["additionalProperties"].get<std::string>("type") == "integer");
+
+	const jw::Value id = jw::schema::any_of({jw::schema::integer(), jw::schema::string()}).title("Id");
+	CHECK(id.get<std::string>("title") == "Id");
+	CHECK(id["anyOf"].size() == 2);
+
+	const jw::Value node = jw::schema::ref("Node").description("Child node");
+	CHECK(node.get<std::string>("$ref") == "#/$defs/Node");
+	CHECK(node.get<std::string>("description") == "Child node");
+
+	const jw::Value empty = jw::schema::null().description("No value");
+	CHECK(empty.get<std::string>("type") == "null");
+	CHECK(empty.get<std::string>("description") == "No value");
+
+	const jw::Value anything = jw::schema::any().title("Any");
+	CHECK(anything.get<std::string>("title") == "Any");
+
+	jw::Value encoded = jw::object();
+	encoded.set("score", jw::schema::integer().minimum(0).maximum(5));
+	CHECK(encoded["score"].get<int>("minimum") == 0);
+	CHECK(encoded["score"].get<int>("maximum") == 5);
 }
 
 TEST_CASE("optional_of leaves object properties out of required")
@@ -1177,7 +1271,7 @@ TEST_CASE("optional_of leaves object properties out of required")
 	CHECK_FALSE(node["$defs"]["Node"].has_key("required"));
 	CHECK(node["$defs"]["Node"]["properties"]["children"]["items"].get<std::string>("$ref") == "#/$defs/Node");
 
-	const auto restored = jw::schema::object({
+	const jw::Value restored = jw::schema::object({
 		jw::schema::required("name", jw::schema::string()),
 	});
 	CHECK(restored["required"].size() == 1);
