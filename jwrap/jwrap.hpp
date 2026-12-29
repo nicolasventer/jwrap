@@ -127,6 +127,10 @@ namespace jw
 
 	template <class T> struct VariantTraits;
 
+	template <class T> struct ParentTagTraits;
+
+	template <class T> struct ParentKeyTraits;
+
 	// Encode a C++ value. Built-ins include string, filesystem path, bool, numbers, nullptr, optional, vector, set, array, C array, map, and vector of pairs.
 	// Registered types and Converter<T> work too.
 	template <class T> Value to_value(const T& value);
@@ -518,7 +522,8 @@ namespace jw
 		static_assert(!std::is_same_v<T, T>,
 			"No jw::Converter available for this type. "
 			"Use JW_JSON_OBJECT, JW_JSON_OBJECT_DERIVED, JW_JSON_ARRAY, JW_JSON_ARRAY_DERIVED, JW_JSON_ENUM, "
-			"JW_JSON_VARIANT_TAG, JW_JSON_VARIANT_KEY, JW_JSON_CREATE_TYPE, or define a Converter specialization.");
+			"JW_JSON_VARIANT_TAG, JW_JSON_VARIANT_KEY, JW_JSON_VARIANT_PARENT_TAG, JW_JSON_VARIANT_PARENT_KEY, "
+			"JW_JSON_CREATE_TYPE, or define a Converter specialization.");
 	};
 
 	namespace detail
@@ -1717,6 +1722,35 @@ namespace jw
 	{
 	};
 
+	template <class T, class = void> struct has_parent_tag_traits : std::false_type
+	{
+	};
+
+	template <class T>
+	struct has_parent_tag_traits<T, std::void_t<decltype(ParentTagTraits<T>::tag_name())>> : std::true_type
+	{
+	};
+
+	template <class T, class = void> struct has_parent_key_traits : std::false_type
+	{
+	};
+
+	template <class T>
+	struct has_parent_key_traits<T, std::void_t<decltype(ParentKeyTraits<T>::variant_name())>> : std::true_type
+	{
+	};
+
+	template <class T>
+	inline constexpr bool has_parent_variant_v = has_parent_tag_traits<T>::value || has_parent_key_traits<T>::value;
+
+	template <class T> Value encode_parent_struct(const T& object);
+
+	template <class T> T decode_parent_struct(const Value& value);
+
+	template <class T> void override_parent_struct(T& data, const Value& value);
+
+	template <class T> Value schema_parent_struct();
+
 	// Encode a registered struct.
 	template <class T, class Tuple, std::size_t... I>
 	Value encode_struct_fields(const T& object, const Tuple& fields, std::index_sequence<I...> /* indices */)
@@ -1766,32 +1800,48 @@ namespace jw
 
 		static Value encode(const T& object)
 		{
-			constexpr std::size_t count = std::tuple_size_v<decltype(StructTraits<T>::fields())>;
+			if constexpr (has_parent_variant_v<T>) return encode_parent_struct(object);
+			else
+			{
+				constexpr std::size_t count = std::tuple_size_v<decltype(StructTraits<T>::fields())>;
 
-			return encode_struct_fields(object, StructTraits<T>::fields(), std::make_index_sequence<count>{});
+				return encode_struct_fields(object, StructTraits<T>::fields(), std::make_index_sequence<count>{});
+			}
 		}
 
 		static T decode(const Value& value)
 		{
 			if (!value.is_object()) throw type_error("Expected JSON object for registered struct");
 
-			constexpr std::size_t count = std::tuple_size_v<decltype(StructTraits<T>::fields())>;
+			if constexpr (has_parent_variant_v<T>) return decode_parent_struct<T>(value);
+			else
+			{
+				constexpr std::size_t count = std::tuple_size_v<decltype(StructTraits<T>::fields())>;
 
-			return decode_struct_fields<T>(value, StructTraits<T>::fields(), std::make_index_sequence<count>{});
+				return decode_struct_fields<T>(value, StructTraits<T>::fields(), std::make_index_sequence<count>{});
+			}
 		}
 
 		static void override_decode(T& data, const Value& value)
 		{
-			constexpr std::size_t count = std::tuple_size_v<decltype(StructTraits<T>::fields())>;
+			if constexpr (has_parent_variant_v<T>) override_parent_struct(data, value);
+			else
+			{
+				constexpr std::size_t count = std::tuple_size_v<decltype(StructTraits<T>::fields())>;
 
-			override_struct_fields(data, value, StructTraits<T>::fields(), std::make_index_sequence<count>{});
+				override_struct_fields(data, value, StructTraits<T>::fields(), std::make_index_sequence<count>{});
+			}
 		}
 
 		static Value schema()
 		{
-			constexpr std::size_t count = std::tuple_size_v<decltype(StructTraits<T>::fields())>;
+			if constexpr (has_parent_variant_v<T>) return schema_parent_struct<T>();
+			else
+			{
+				constexpr std::size_t count = std::tuple_size_v<decltype(StructTraits<T>::fields())>;
 
-			return detail::schema_from_struct<T>(StructTraits<T>::fields(), std::make_index_sequence<count>{});
+				return detail::schema_from_struct<T>(StructTraits<T>::fields(), std::make_index_sequence<count>{});
+			}
 		}
 	};
 
@@ -2167,6 +2217,362 @@ namespace jw
 		}
 	};
 
+	template <class T, class Member>
+	using parent_member_t
+		= std::remove_cv_t<std::remove_reference_t<decltype(std::declval<T>().*std::declval<Member>())>>;
+
+	template <class T> void check_parent_tag_traits()
+	{
+		using TagMember = decltype(ParentTagTraits<T>::tag());
+		using VariantMember = decltype(ParentTagTraits<T>::variant());
+		using TagField = parent_member_t<T, TagMember>;
+		using VariantField = parent_member_t<T, VariantMember>;
+
+		static_assert(std::is_same_v<TagField, std::string>,
+			"JW_JSON_VARIANT_PARENT_TAG tag field must be std::string");
+		static_assert(has_variant_traits<VariantField>::value && detail::is_variant_type<VariantField>::value
+				&& variant_has_tag<VariantField>::value,
+			"JW_JSON_VARIANT_PARENT_TAG requires JW_JSON_VARIANT_TAG on the variant field");
+	}
+
+	template <class T> void check_parent_key_traits()
+	{
+		using VariantMember = decltype(ParentKeyTraits<T>::variant());
+		using VariantField = parent_member_t<T, VariantMember>;
+
+		static_assert(has_variant_traits<VariantField>::value && detail::is_variant_type<VariantField>::value
+				&& !variant_has_tag<VariantField>::value,
+			"JW_JSON_VARIANT_PARENT_KEY requires JW_JSON_VARIANT_KEY on the variant field");
+	}
+
+	template <class Variant, std::size_t I>
+	Variant decode_parent_tag_payload(const Value& payload, const std::string& tag)
+	{
+		using Base = detail::variant_base_t<Variant>;
+		constexpr auto names = VariantTraits<Variant>::names();
+
+		if constexpr (I >= std::variant_size_v<Base>)
+		{
+			throw type_error("Unknown variant tag");
+		}
+		else if (tag == names[I])
+		{
+			return Variant(std::in_place_index<I>, from_json<std::variant_alternative_t<I, Base>>(payload));
+		}
+		else
+		{
+			return decode_parent_tag_payload<Variant, I + 1>(payload, tag);
+		}
+	}
+
+	template <class Variant> std::size_t count_parent_variant_keys(const Value& value);
+
+	template <class Variant> Variant decode_parent_key_payload(const Value& value)
+	{
+		if (count_parent_variant_keys<Variant>(value) != 1)
+		{
+			throw type_error("Expected exactly one variant key on the parent object");
+		}
+
+		return detail::decode_variant_key<Variant, 0>(value);
+	}
+
+	template <class Variant> std::size_t count_parent_variant_keys(const Value& value)
+	{
+		constexpr auto names = VariantTraits<Variant>::names();
+		std::size_t matches = 0;
+
+		for (const char* name : names)
+		{
+			if (value.has_key(name)) ++matches;
+		}
+
+		return matches;
+	}
+
+	template <class T, class Tuple, std::size_t... I>
+	void encode_parent_struct_fields(
+		const T& object, Value& result, const Tuple& fields, std::index_sequence<I...> /* indices */)
+	{
+		(([&] {
+			const char* name = std::get<I>(fields).first;
+
+			if constexpr (has_parent_tag_traits<T>::value)
+			{
+				if (std::string_view(name) == ParentTagTraits<T>::tag_name())
+				{
+					using VariantField = parent_member_t<T, decltype(ParentTagTraits<T>::variant())>;
+					const VariantField& variant = object.*(ParentTagTraits<T>::variant());
+					constexpr auto names = VariantTraits<VariantField>::names();
+					const std::string& tag = object.*(ParentTagTraits<T>::tag());
+
+					if (variant.valueless_by_exception()) throw type_error("Valueless variant");
+
+					if (!tag.empty() && tag != names[variant.index()])
+					{
+						throw type_error("Parent variant tag does not match the active alternative");
+					}
+
+					result.set(name, std::string(names[variant.index()]));
+					return;
+				}
+
+				if (std::string_view(name) == ParentTagTraits<T>::variant_name())
+				{
+					using VariantField = parent_member_t<T, decltype(ParentTagTraits<T>::variant())>;
+					const VariantField& variant = object.*(ParentTagTraits<T>::variant());
+
+					if (variant.valueless_by_exception()) throw type_error("Valueless variant");
+
+					const detail::variant_base_t<VariantField>& base = variant;
+					result.set(name, std::visit([](const auto& alternative) { return to_value(alternative); }, base));
+					return;
+				}
+			}
+
+			if constexpr (has_parent_key_traits<T>::value)
+			{
+				if (std::string_view(name) == ParentKeyTraits<T>::variant_name()) return;
+			}
+
+			result.set(name, object.*(std::get<I>(fields).second));
+		}()),
+			...);
+	}
+
+	template <class T> void check_parent_key_collisions()
+	{
+		using VariantField = parent_member_t<T, decltype(ParentKeyTraits<T>::variant())>;
+		constexpr auto names = VariantTraits<VariantField>::names();
+		constexpr auto fields = StructTraits<T>::fields();
+
+		auto collide = [&](const char* field_name) {
+			if (std::string_view(field_name) == ParentKeyTraits<T>::variant_name()) return;
+
+			for (const char* key : names)
+			{
+				if (std::string_view(field_name) == key)
+				{
+					throw type_error("Parent field name collides with a variant key");
+				}
+			}
+		};
+
+		std::apply([&](const auto&... field) { (collide(field.first), ...); }, fields);
+	}
+
+	template <class T> void merge_parent_key_fields(const T& object, Value& result)
+	{
+		using VariantField = parent_member_t<T, decltype(ParentKeyTraits<T>::variant())>;
+		const VariantField& variant = object.*(ParentKeyTraits<T>::variant());
+
+		if (variant.valueless_by_exception()) throw type_error("Valueless variant");
+
+		constexpr auto names = VariantTraits<VariantField>::names();
+		const detail::variant_base_t<VariantField>& base = variant;
+		Value payload = std::visit([](const auto& alternative) { return to_value(alternative); }, base);
+		result.set(names[variant.index()], payload);
+	}
+
+	template <class T> Value encode_parent_struct(const T& object)
+	{
+		if constexpr (has_parent_tag_traits<T>::value) check_parent_tag_traits<T>();
+		if constexpr (has_parent_key_traits<T>::value)
+		{
+			check_parent_key_traits<T>();
+			check_parent_key_collisions<T>();
+		}
+
+		constexpr auto fields = StructTraits<T>::fields();
+		constexpr std::size_t count = std::tuple_size_v<decltype(fields)>;
+		Value result = Value::object();
+		encode_parent_struct_fields(object, result, fields, std::make_index_sequence<count>{});
+
+		if constexpr (has_parent_key_traits<T>::value) merge_parent_key_fields(object, result);
+
+		return result;
+	}
+
+	template <class T, class Tuple, std::size_t... I>
+	void decode_parent_struct_fields(T& result, const Value& value, const Tuple& fields, std::index_sequence<I...> /* indices */)
+	{
+		(([&] {
+			const char* name = std::get<I>(fields).first;
+
+			if constexpr (has_parent_tag_traits<T>::value)
+			{
+				if (std::string_view(name) == ParentTagTraits<T>::tag_name()) return;
+				if (std::string_view(name) == ParentTagTraits<T>::variant_name()) return;
+			}
+
+			if constexpr (has_parent_key_traits<T>::value)
+			{
+				if (std::string_view(name) == ParentKeyTraits<T>::variant_name()) return;
+			}
+
+			using Field = std::remove_cv_t<std::remove_reference_t<decltype(result.*(std::get<I>(fields).second))>>;
+			result.*(std::get<I>(fields).second) = value.get<Field>(name);
+		}()),
+			...);
+	}
+
+	template <class T> T decode_parent_struct(const Value& value)
+	{
+		if constexpr (has_parent_tag_traits<T>::value) check_parent_tag_traits<T>();
+		if constexpr (has_parent_key_traits<T>::value)
+		{
+			check_parent_key_traits<T>();
+			check_parent_key_collisions<T>();
+		}
+
+		constexpr auto fields = StructTraits<T>::fields();
+		constexpr std::size_t count = std::tuple_size_v<decltype(fields)>;
+		T result{};
+		decode_parent_struct_fields(result, value, fields, std::make_index_sequence<count>{});
+
+		if constexpr (has_parent_tag_traits<T>::value)
+		{
+			using VariantField = parent_member_t<T, decltype(ParentTagTraits<T>::variant())>;
+			const std::string tag = value.get<std::string>(ParentTagTraits<T>::tag_name());
+			result.*(ParentTagTraits<T>::tag()) = tag;
+
+			if (!value.has_key(ParentTagTraits<T>::variant_name()))
+			{
+				throw missing_key(std::string("Missing JSON key: ") + ParentTagTraits<T>::variant_name());
+			}
+
+			result.*(ParentTagTraits<T>::variant())
+				= decode_parent_tag_payload<VariantField, 0>(value[ParentTagTraits<T>::variant_name()], tag);
+		}
+
+		if constexpr (has_parent_key_traits<T>::value)
+		{
+			using VariantField = parent_member_t<T, decltype(ParentKeyTraits<T>::variant())>;
+			result.*(ParentKeyTraits<T>::variant()) = decode_parent_key_payload<VariantField>(value);
+		}
+
+		return result;
+	}
+
+	template <class T, class Tuple, std::size_t... I>
+	void override_parent_struct_fields(
+		T& result, const Value& value, const Tuple& fields, std::index_sequence<I...> /* indices */)
+	{
+		(([&] {
+			const char* name = std::get<I>(fields).first;
+
+			if constexpr (has_parent_tag_traits<T>::value)
+			{
+				if (std::string_view(name) == ParentTagTraits<T>::tag_name()) return;
+				if (std::string_view(name) == ParentTagTraits<T>::variant_name()) return;
+			}
+
+			if constexpr (has_parent_key_traits<T>::value)
+			{
+				if (std::string_view(name) == ParentKeyTraits<T>::variant_name()) return;
+			}
+
+			if (!value.has_key(name)) return;
+
+			override_from_json(result.*(std::get<I>(fields).second), value[name]);
+		}()),
+			...);
+	}
+
+	template <class T> void override_parent_tag(T& data, const Value& value)
+	{
+		using VariantField = parent_member_t<T, decltype(ParentTagTraits<T>::variant())>;
+		VariantField& variant = data.*(ParentTagTraits<T>::variant());
+		std::string& tag_field = data.*(ParentTagTraits<T>::tag());
+		constexpr auto names = VariantTraits<VariantField>::names();
+		const bool has_tag = value.has_key(ParentTagTraits<T>::tag_name());
+		const bool has_payload = value.has_key(ParentTagTraits<T>::variant_name());
+
+		if (variant.valueless_by_exception())
+		{
+			if (!has_tag) throw missing_key(std::string("Missing JSON key: ") + ParentTagTraits<T>::tag_name());
+			if (!has_payload) throw missing_key(std::string("Missing JSON key: ") + ParentTagTraits<T>::variant_name());
+
+			tag_field = value.get<std::string>(ParentTagTraits<T>::tag_name());
+			variant = decode_parent_tag_payload<VariantField, 0>(value[ParentTagTraits<T>::variant_name()], tag_field);
+			return;
+		}
+
+		if (has_tag)
+		{
+			const std::string tag = value.get<std::string>(ParentTagTraits<T>::tag_name());
+
+			if (tag != names[variant.index()])
+			{
+				if (!has_payload)
+				{
+					throw missing_key(std::string("Missing JSON key: ") + ParentTagTraits<T>::variant_name());
+				}
+
+				variant = decode_parent_tag_payload<VariantField, 0>(value[ParentTagTraits<T>::variant_name()], tag);
+				tag_field = tag;
+				return;
+			}
+
+			tag_field = tag;
+		}
+
+		if (!has_payload) return;
+
+		detail::variant_base_t<VariantField>& base = variant;
+		std::visit([&](auto& alternative) { override_from_json(alternative, value[ParentTagTraits<T>::variant_name()]); },
+			base);
+	}
+
+	template <class T> void override_parent_key(T& data, const Value& value)
+	{
+		using VariantField = parent_member_t<T, decltype(ParentKeyTraits<T>::variant())>;
+		VariantField& variant = data.*(ParentKeyTraits<T>::variant());
+		constexpr auto names = VariantTraits<VariantField>::names();
+		const std::size_t matches = count_parent_variant_keys<VariantField>(value);
+
+		if (matches > 1) throw type_error("Expected exactly one variant key on the parent object");
+		if (matches == 0) return;
+
+		if (variant.valueless_by_exception())
+		{
+			variant = decode_parent_key_payload<VariantField>(value);
+			return;
+		}
+
+		const char* current = names[variant.index()];
+
+		if (value.has_key(current))
+		{
+			detail::variant_base_t<VariantField>& base = variant;
+			std::visit([&](auto& alternative) { override_from_json(alternative, value[current]); }, base);
+			return;
+		}
+
+		variant = decode_parent_key_payload<VariantField>(value);
+	}
+
+	template <class T> void override_parent_struct(T& data, const Value& value)
+	{
+		if constexpr (has_parent_tag_traits<T>::value) check_parent_tag_traits<T>();
+		if constexpr (has_parent_key_traits<T>::value)
+		{
+			check_parent_key_traits<T>();
+			check_parent_key_collisions<T>();
+		}
+
+		if (!value.is_object()) throw type_error("Expected JSON object for registered struct");
+
+		if (detail::take_object_replace(data, value)) return;
+
+		constexpr auto fields = StructTraits<T>::fields();
+		constexpr std::size_t count = std::tuple_size_v<decltype(fields)>;
+		override_parent_struct_fields(data, value, fields, std::make_index_sequence<count>{});
+
+		if constexpr (has_parent_tag_traits<T>::value) override_parent_tag(data, value);
+		if constexpr (has_parent_key_traits<T>::value) override_parent_key(data, value);
+	}
+
 	// ============================================================
 	// JSON Schema (draft 2020-12)
 	// ============================================================
@@ -2496,7 +2902,126 @@ namespace jw
 			}
 		}
 
+		inline schema::field parent_required_field(const char* name, Value schema)
+		{
+			schema::field item = schema::required(name, std::move(schema));
+			item.required = true;
+			return item;
+		}
+
+		template <class T, std::size_t TagI, std::size_t KeyI, class Tuple, std::size_t... I>
+		Value parent_branch_schema(const Tuple& fields, std::index_sequence<I...> /* indices */)
+		{
+			std::vector<schema::field> items;
+
+			auto add = [&](const char* name, auto member) {
+				using Field = std::remove_cv_t<std::remove_reference_t<decltype(std::declval<T>().*member)>>;
+
+				if constexpr (has_parent_tag_traits<T>::value)
+				{
+					if (std::string_view(name) == ParentTagTraits<T>::tag_name())
+					{
+						using VariantField = parent_member_t<T, decltype(ParentTagTraits<T>::variant())>;
+						constexpr auto names = VariantTraits<VariantField>::names();
+						Value tag_schema = Value::object();
+						tag_schema.set("const", names[TagI]);
+						items.push_back(parent_required_field(name, std::move(tag_schema)));
+						return;
+					}
+
+					if (std::string_view(name) == ParentTagTraits<T>::variant_name())
+					{
+						using VariantField = parent_member_t<T, decltype(ParentTagTraits<T>::variant())>;
+						using Alternative = std::variant_alternative_t<TagI, variant_base_t<VariantField>>;
+						items.push_back(parent_required_field(name, schema_of<Alternative>()));
+						return;
+					}
+				}
+
+				if constexpr (has_parent_key_traits<T>::value)
+				{
+					if (std::string_view(name) == ParentKeyTraits<T>::variant_name())
+					{
+						using VariantField = parent_member_t<T, decltype(ParentKeyTraits<T>::variant())>;
+						using Alternative = std::variant_alternative_t<KeyI, variant_base_t<VariantField>>;
+						constexpr auto names = VariantTraits<VariantField>::names();
+						items.push_back(parent_required_field(names[KeyI], schema_of<Alternative>()));
+						return;
+					}
+				}
+
+				Value child = schema_of<Field>();
+
+				if constexpr (is_optional_v<Field>) items.push_back(schema::optional(name, std::move(child)));
+				else items.push_back(schema::required(name, std::move(child)));
+			};
+
+			(add(std::get<I>(fields).first, std::get<I>(fields).second), ...);
+
+			return object_schema(items);
+		}
+
+		template <class T, std::size_t TagI, std::size_t KeyI, class Tuple>
+		void append_parent_schema_branches(Value& branches, const Tuple& fields)
+		{
+			constexpr std::size_t tag_count = [] {
+				if constexpr (has_parent_tag_traits<T>::value)
+				{
+					using VariantField = parent_member_t<T, decltype(ParentTagTraits<T>::variant())>;
+					return std::variant_size_v<variant_base_t<VariantField>>;
+				}
+				else return std::size_t{1};
+			}();
+			constexpr std::size_t key_count = [] {
+				if constexpr (has_parent_key_traits<T>::value)
+				{
+					using VariantField = parent_member_t<T, decltype(ParentKeyTraits<T>::variant())>;
+					return std::variant_size_v<variant_base_t<VariantField>>;
+				}
+				else return std::size_t{1};
+			}();
+
+			if constexpr (TagI < tag_count)
+			{
+				if constexpr (KeyI < key_count)
+				{
+					constexpr std::size_t count = std::tuple_size_v<Tuple>;
+					branches.push(parent_branch_schema<T, TagI, KeyI>(fields, std::make_index_sequence<count>{}));
+					append_parent_schema_branches<T, TagI, KeyI + 1>(branches, fields);
+				}
+				else
+				{
+					append_parent_schema_branches<T, TagI + 1, 0>(branches, fields);
+				}
+			}
+		}
+
+		template <class T, class Tuple>
+		Value schema_from_parent_struct(const Tuple& fields)
+		{
+			Value branches = Value::array();
+			append_parent_schema_branches<T, 0, 0>(branches, fields);
+
+			Value result = Value::object();
+			set_schema_title<T>(result);
+			result.set("oneOf", branches);
+			return result;
+		}
+
 	} // namespace detail
+
+	template <class T> Value schema_parent_struct()
+	{
+		if constexpr (has_parent_tag_traits<T>::value) check_parent_tag_traits<T>();
+		if constexpr (has_parent_key_traits<T>::value)
+		{
+			check_parent_key_traits<T>();
+			check_parent_key_collisions<T>();
+		}
+
+		constexpr auto fields = StructTraits<T>::fields();
+		return detail::schema_from_parent_struct<T>(fields);
+	}
 
 	namespace schema
 	{
@@ -3094,6 +3619,32 @@ namespace jw
 				return std::array<const char*, JW_DETAIL_VARIANT_COUNT(__VA_ARGS__)>{JW_DETAIL_VARIANT_NAMES(__VA_ARGS__)}; \
 			}                                                                                                               \
 		};                                                                                                                  \
+	}
+
+// Parent object whose tag field selects a nested tagged variant. Call at global scope.
+// VARIANT must already be registered with JW_JSON_VARIANT_TAG. TAG must be std::string.
+#define JW_JSON_VARIANT_PARENT_TAG(TYPE, TAG, VARIANT) \
+	namespace jw                                       \
+	{                                                  \
+		template <> struct ParentTagTraits<TYPE>       \
+		{                                              \
+			static constexpr const char* tag_name() { return #TAG; }           \
+			static constexpr const char* variant_name() { return #VARIANT; }   \
+			static constexpr auto tag() { return &TYPE::TAG; }                 \
+			static constexpr auto variant() { return &TYPE::VARIANT; }         \
+		};                                             \
+	}
+
+// Parent object that stores a keyed variant as one of its keys. Call at global scope.
+// VARIANT must already be registered with JW_JSON_VARIANT_KEY. The C++ field name is omitted from JSON.
+#define JW_JSON_VARIANT_PARENT_KEY(TYPE, VARIANT)    \
+	namespace jw                                     \
+	{                                                \
+		template <> struct ParentKeyTraits<TYPE>     \
+		{                                            \
+			static constexpr const char* variant_name() { return #VARIANT; } \
+			static constexpr auto variant() { return &TYPE::VARIANT; }       \
+		};                                           \
 	}
 
 #define JW_DETAIL_UNPAREN(...) __VA_ARGS__

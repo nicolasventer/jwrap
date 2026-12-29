@@ -17,6 +17,7 @@ jwrap is a **C++ library** that lets you **read and write JSON** and convert bet
 - Tuple fields registered with `JW_JSON_ARRAY` (up to 32 fields), or `JW_JSON_ARRAY_DERIVED` to append a derived tuple's positions after one public base. The minimum length runs through the last field that is not `std::optional`, and each position is labeled with `description`
 - Enums registered with `JW_JSON_ENUM` (up to 32 enumerators). A registered name is a JSON string. A JSON integer is the underlying value, including one that is not registered, and that value is written as the integer
 - `std::variant` registered with `JW_JSON_VARIANT_TAG` (a field value selects the alternative) or `JW_JSON_VARIANT_KEY` (a single key selects it), up to 32 alternatives. The type is a using-alias or a class that publicly inherits `std::variant`
+- `JW_JSON_VARIANT_PARENT_TAG` and `JW_JSON_VARIANT_PARENT_KEY` lift that discriminator or key onto a parent object. The variant type must already be registered with the matching TAG or KEY macro. The parent tag field must be `std::string`
 - Wrapper types declared with `JW_JSON_CREATE_TYPE`. The struct holds a private `data` field of the parsed type, constructs from that type, converts back through `const` reference, and reads and writes JSON as that type. The schema argument is the document `jw::schema::of<T>()` returns
 - JSON Schema draft 2020-12 from those registrations through `jw::schema::of<T>()`, or from `Converter<T>::schema()`
 - Optional parse flags for comments and trailing commas
@@ -306,6 +307,14 @@ JW_JSON_VARIANT_TAG(Variant, tag, name, ...)
 // The type is a using-alias or a class that publicly inherits std::variant. A comma in that type splits the macro.
 JW_JSON_VARIANT_KEY(Variant, name, ...)
 
+// Parent object whose string tag field selects a nested tagged variant. Call at global scope.
+// The variant field must already be registered with JW_JSON_VARIANT_TAG.
+JW_JSON_VARIANT_PARENT_TAG(Parent, tag, variant)
+
+// Parent object that stores a keyed variant as one of its keys. Call at global scope.
+// The variant field must already be registered with JW_JSON_VARIANT_KEY. The C++ field name is omitted from JSON.
+JW_JSON_VARIANT_PARENT_KEY(Parent, variant)
+
 // Declare Type as a wrapper around the parsed type. Call at global scope.
 // JSON follows the parsed type. schema::of<Type>() returns the last argument.
 JW_JSON_CREATE_TYPE(Type, parsed, ..., schema)
@@ -390,7 +399,8 @@ jw::Value jw::schema::defs(jw::Value schema, std::initializer_list<std::pair<con
 template <class T> jw::Value jw::schema::of();
 
 // Same document as of<T>(). Every object property is left out of required, including nested objects and $defs.
-// Variant tag and key names stay required. Field types and tuple minItems stay the same.
+// Variant tag and key names stay required. Parent tag, payload, and key names stay required.
+// Field types and tuple minItems stay the same.
 // Only the outermost call sets $schema.
 template <class T> jw::Value jw::schema::optional_of();
 ```
@@ -522,6 +532,23 @@ using Setting = std::variant<int, std::string>;
 
 JW_JSON_VARIANT_KEY(Setting, number, text)
 
+struct Figure {
+    std::string name;
+    std::string type;
+    Shape shape;
+};
+
+JW_JSON_VARIANT_PARENT_TAG(Figure, type, shape)
+JW_JSON_OBJECT(Figure, name, type, shape)
+
+struct Preference {
+    std::string name;
+    Setting setting;
+};
+
+JW_JSON_VARIANT_PARENT_KEY(Preference, setting)
+JW_JSON_OBJECT(Preference, name, setting)
+
 struct Place : std::variant<Address, Point> {
     using variant::variant;
 };
@@ -545,6 +572,8 @@ JW_JSON_CREATE_TYPE(Tags, std::vector<std::string>, jw::schema::array(jw::schema
 | `JW_JSON_VARIANT_TAG(Shape, type, circle, rect)` | `Shape{Circle{0.5}}`<br />`Shape{Rect{2, 3}}`<br />`Shape{Circle{0.5}}`<br />`Shape`<br />`Shape` | `{"type": "circle", "radius": 0.5}`<br />`{"type": "rect", "w": 2, "h": 3}`<br />`{"radius": 0.5, "type": "circle"}`<br />`missing_key`<br />`type_error` |
 | `JW_JSON_VARIANT_KEY(Setting, number, text)` | `Setting{1}`<br />`Setting{"hi"}`<br />`Setting` | `{"number": 1}`<br />`{"text": "hi"}`<br />`type_error` |
 | `JW_JSON_VARIANT_KEY(Place, address, point)` | `Place{Address{"Singapore", 123456}}`<br />`Place{Point{1, 2, std::nullopt}}` | `{"address": {"city": "Singapore", "zip": 123456}}`<br />`{"point": [1, 2]}` |
+| `JW_JSON_VARIANT_PARENT_TAG(Figure, type, shape)` | `Figure{"badge", "circle", Circle{0.5}}`<br />`Figure{"box", "rect", Rect{2, 3}}`<br />`Figure` | `{"name": "badge", "type": "circle", "shape": {"radius": 0.5}}`<br />`{"name": "box", "type": "rect", "shape": {"w": 2, "h": 3}}`<br />`missing_key` |
+| `JW_JSON_VARIANT_PARENT_KEY(Preference, setting)` | `Preference{"volume", 1}`<br />`Preference{"label", "hi"}`<br />`Preference` | `{"name": "volume", "number": 1}`<br />`{"name": "label", "text": "hi"}`<br />`type_error` |
 | `JW_JSON_CREATE_TYPE(Email, std::string, jw::schema::ref("KnownEmail"))` | `Email{std::string{"ada@example.com"}}`<br />`Email` | `"ada@example.com"`<br />`type_error` |
 | `JW_JSON_CREATE_TYPE(Age, int, ...)` | `Age{30}` | `30` |
 | `JW_JSON_CREATE_TYPE(Tags, std::vector<std::string>, jw::schema::array(jw::schema::string(), 0, 5))` | `Tags{std::vector<std::string>{"cpp", "json"}}` | `["cpp", "json"]` |
@@ -683,9 +712,9 @@ origin
 
 ### JSON Schema
 
-`jw::schema::of<T>()` returns a JSON Schema draft 2020-12 document. Types registered with `JW_JSON_OBJECT`, `JW_JSON_OBJECT_DERIVED`, `JW_JSON_ARRAY`, `JW_JSON_ARRAY_DERIVED`, `JW_JSON_ENUM`, `JW_JSON_VARIANT_TAG`, `JW_JSON_VARIANT_KEY`, or `JW_JSON_CREATE_TYPE` need no extra registration. Only the outermost `of<T>()` sets `$schema`.
+`jw::schema::of<T>()` returns a JSON Schema draft 2020-12 document. Types registered with `JW_JSON_OBJECT`, `JW_JSON_OBJECT_DERIVED`, `JW_JSON_ARRAY`, `JW_JSON_ARRAY_DERIVED`, `JW_JSON_ENUM`, `JW_JSON_VARIANT_TAG`, `JW_JSON_VARIANT_KEY`, `JW_JSON_VARIANT_PARENT_TAG`, `JW_JSON_VARIANT_PARENT_KEY`, or `JW_JSON_CREATE_TYPE` need no extra registration. Only the outermost `of<T>()` sets `$schema`.
 
-`jw::schema::optional_of<T>()` is that same document with every object property left out of `required`, including nested objects and `$defs`, while variant tag and key names stay required and field types and tuple `minItems` stay the same.
+`jw::schema::optional_of<T>()` is that same document with every object property left out of `required`, including nested objects and `$defs`, while variant tag and key names stay required, parent tag, payload, and key names stay required, and field types and tuple `minItems` stay the same.
 
 ```cpp
 struct Address {
@@ -829,6 +858,8 @@ std::string text = jw::stringify(schema, true);
 | `JW_JSON_ENUM` | `anyOf` of a string `enum` of the registered names, in registration order, and `{"type": "integer"}`. Any integer is accepted. |
 | `JW_JSON_VARIANT_TAG` | `oneOf`. Each branch is that alternative's object schema plus a `const` tag, and the tag is required. An alternative that does not encode as an object throws `jw::type_error` while the schema is built. |
 | `JW_JSON_VARIANT_KEY` | `oneOf` of single-key objects. Each branch sets `additionalProperties` to false. |
+| `JW_JSON_VARIANT_PARENT_TAG` | `oneOf`. Each branch is the parent object, with the tag as `const` and the payload field as that alternative's schema. The nested payload does not repeat the tag. |
+| `JW_JSON_VARIANT_PARENT_KEY` | `oneOf`. Each branch is the parent object plus that alternative's key. The C++ variant field name is omitted. |
 | `JW_JSON_CREATE_TYPE` | The schema argument, as written. `JW_JSON_CREATE_TYPE(Email, std::string, jw::schema::ref("KnownEmail"))` is `{"$ref": "#/$defs/KnownEmail"}`. |
 | Class that inherits `std::variant` | Still `oneOf`, under its own `title`. |
 | `std::vector` | Array of the element schema. |
@@ -930,7 +961,7 @@ JW_JSON_CREATE_TYPE(Age, int, jw::schema::integer().minimum(18).maximum(99))
 | `jw::schema::ref(name, origin)` | `{"$ref": "origin#/$defs/name"}`. `ref("Node", "tree.json")` is `tree.json#/$defs/Node`. `origin` is the document URI without a fragment. Chain `title`, `description`, `default_value`, or `constant`. |
 | `jw::schema::defs(schema, entries)` | The schema plus `$defs`. |
 | `jw::schema::of<T>()` | The schema of a registered type. Only the outermost call sets `$schema`. Inside `Converter<T>::schema()`, call `of<T>()` for another registered type. |
-| `jw::schema::optional_of<T>()` | The same schema as `of<T>()`, with every object property left out of `required`, including nested objects and `$defs`. Variant tag and key names stay required. Field types and tuple `minItems` stay the same. |
+| `jw::schema::optional_of<T>()` | The same schema as `of<T>()`, with every object property left out of `required`, including nested objects and `$defs`. Variant tag and key names stay required. Parent tag, payload, and key names stay required. Field types and tuple `minItems` stay the same. |
 
 ### Partial override
 
@@ -972,6 +1003,14 @@ using Shape = std::variant<Circle, Rect>;
 JW_JSON_VARIANT_TAG(Shape, type, circle, rect)
 using ShapeKey = std::variant<Circle, Rect>;
 JW_JSON_VARIANT_KEY(ShapeKey, circle, rect)
+struct Figure { std::string name; std::string type; Shape shape; };
+JW_JSON_VARIANT_PARENT_TAG(Figure, type, shape)
+JW_JSON_OBJECT(Figure, name, type, shape)
+using Setting = std::variant<int, std::string>;
+JW_JSON_VARIANT_KEY(Setting, number, text)
+struct Preference { std::string name; Setting setting; };
+JW_JSON_VARIANT_PARENT_KEY(Preference, setting)
+JW_JSON_OBJECT(Preference, name, setting)
 ```
 
 The custom-point rows use the `[x, y]` converter above, not this tuple `Point`.
@@ -1022,6 +1061,12 @@ The custom-point rows use the `[x, y]` converter above, not this tuple `Point`.
 | Key variant, type change, incomplete | `{"circle":{"radius":1.5}}` | `{"rect":{"w":2}}` | `missing_key` for `h` |
 | Key variant, type change | `{"circle":{"radius":1.5}}` | `{"rect":{"w":2,"h":3}}` | `{"rect":{"w":2,"h":3}}` |
 | Key variant, two keys | `{"circle":{"radius":1.5}}` | `{"circle":{"radius":2},"rect":{"w":1,"h":1}}` | `type_error` |
+| Parent tag, same alternative | `{"name":"badge","type":"circle","shape":{"radius":1.5}}` | `{"shape":{"radius":2}}` | `{"name":"badge","type":"circle","shape":{"radius":2}}` |
+| Parent tag, type change, incomplete | `{"name":"badge","type":"circle","shape":{"radius":1.5}}` | `{"type":"rect","shape":{"w":2}}` | `missing_key` for `h` |
+| Parent tag, type change | `{"name":"badge","type":"circle","shape":{"radius":1.5}}` | `{"type":"rect","shape":{"w":2,"h":3}}` | `{"name":"badge","type":"rect","shape":{"w":2,"h":3}}` |
+| Parent key, same alternative | `{"name":"volume","number":1}` | `{"number":2}` | `{"name":"volume","number":2}` |
+| Parent key, type change | `{"name":"volume","number":1}` | `{"text":"hi"}` | `{"name":"volume","text":"hi"}` |
+| Parent key, two keys | `{"name":"volume","number":1}` | `{"number":2,"text":"hi"}` | `type_error` |
 | Object `$replace` | `{"city":"Singapore","zip":1}` | `{"$replace":true,"city":"Tokyo","zip":9}` | `{"city":"Tokyo","zip":9}` |
 | Object `$replace`, missing a required field | `{"city":"Singapore","zip":1}` | `{"$replace":true,"city":"Tokyo"}` | `missing_key` for `zip` |
 | Array `$replace` | `[{"city":"Singapore","zip":1},{"city":"Tokyo","zip":2}]` | `{"$replace":true,"$value":[{"city":"Oslo","zip":3}]}` | `[{"city":"Oslo","zip":3}]` |

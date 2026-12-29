@@ -134,6 +134,56 @@ struct Drawing
 
 JW_JSON_OBJECT(Drawing, name, shape)
 
+struct Figure
+{
+	std::string name;
+	std::string type;
+	Shape shape;
+};
+
+JW_JSON_VARIANT_PARENT_TAG(Figure, type, shape)
+JW_JSON_OBJECT(Figure, name, type, shape)
+
+struct Badge
+{
+	std::string name;
+	std::string kind;
+	Shape shape;
+};
+
+JW_JSON_VARIANT_PARENT_TAG(Badge, kind, shape)
+JW_JSON_OBJECT(Badge, name, kind, shape)
+
+struct Preference
+{
+	std::string name;
+	Setting setting;
+};
+
+JW_JSON_VARIANT_PARENT_KEY(Preference, setting)
+JW_JSON_OBJECT(Preference, name, setting)
+
+struct CollidingPreference
+{
+	std::string number;
+	Setting setting;
+};
+
+JW_JSON_VARIANT_PARENT_KEY(CollidingPreference, setting)
+JW_JSON_OBJECT(CollidingPreference, number, setting)
+
+struct LabeledPreference
+{
+	std::string name;
+	std::string type;
+	Shape shape;
+	Setting setting;
+};
+
+JW_JSON_VARIANT_PARENT_TAG(LabeledPreference, type, shape)
+JW_JSON_VARIANT_PARENT_KEY(LabeledPreference, setting)
+JW_JSON_OBJECT(LabeledPreference, name, type, shape, setting)
+
 struct Lone
 {
 	int n;
@@ -844,6 +894,79 @@ TEST_CASE("variants registered with JW_JSON_VARIANT_KEY discriminate by key pres
 	CHECK(jw::to_value(Eight{std::array<int, 1>{9}}).dump() == R"({"a":[9]})");
 }
 
+TEST_CASE("parent tagged variants keep the discriminator on the parent object")
+{
+	const Figure circle{"badge", "circle", Circle{0.5}};
+	CHECK(jw::to_value(circle).dump() == R"({"name":"badge","type":"circle","shape":{"radius":0.5}})");
+
+	const Figure circle_copy = jw::from_json<Figure>(jw::parse(R"({"name":"badge","type":"circle","shape":{"radius":0.5}})"));
+	CHECK(circle_copy.name == "badge");
+	CHECK(circle_copy.type == "circle");
+	REQUIRE(std::holds_alternative<Circle>(circle_copy.shape));
+	CHECK(std::get<Circle>(circle_copy.shape).radius == doctest::Approx(0.5));
+
+	const Figure rect{"box", "", Rect{2, 3}};
+	const auto rect_value = jw::to_value(rect);
+	CHECK(rect_value.get<std::string>("name") == "box");
+	CHECK(rect_value.get<std::string>("type") == "rect");
+	CHECK(rect_value["shape"].get<double>("w") == doctest::Approx(2));
+	CHECK(rect_value["shape"].get<double>("h") == doctest::Approx(3));
+	const Figure rect_copy = jw::from_json<Figure>(jw::to_value(Figure{"box", "rect", Rect{2, 3}}));
+	CHECK(rect_copy.type == "rect");
+	REQUIRE(std::holds_alternative<Rect>(rect_copy.shape));
+	CHECK(std::get<Rect>(rect_copy.shape).w == doctest::Approx(2));
+	CHECK(std::get<Rect>(rect_copy.shape).h == doctest::Approx(3));
+
+	const Figure mismatch{"badge", "rect", Circle{0.5}};
+	CHECK_THROWS_AS(jw::to_value(mismatch), jw::type_error);
+
+	CHECK_THROWS_AS(jw::parse("[]").get<Figure>(), jw::type_error);
+	CHECK_THROWS_AS(jw::parse(R"({"name":"badge","shape":{"radius":0.5}})").get<Figure>(), jw::missing_key);
+	CHECK_THROWS_AS(jw::parse(R"({"name":"badge","type":"circle"})").get<Figure>(), jw::missing_key);
+	CHECK_THROWS_AS(jw::parse(R"({"name":"badge","type":"triangle","shape":{"radius":0.5}})").get<Figure>(), jw::type_error);
+	CHECK_THROWS_AS(jw::parse(R"({"name":"badge","type":1,"shape":{"radius":0.5}})").get<Figure>(), jw::type_error);
+
+	const Badge badge{"pin", "circle", Circle{1.5}};
+	CHECK(jw::to_value(badge).dump() == R"({"name":"pin","kind":"circle","shape":{"radius":1.5}})");
+	const Badge badge_copy = jw::from_json<Badge>(jw::to_value(badge));
+	CHECK(badge_copy.kind == "circle");
+	REQUIRE(std::holds_alternative<Circle>(badge_copy.shape));
+
+	const Drawing nested{"badge", Circle{0.5}};
+	CHECK(jw::to_value(nested).dump() == R"({"name":"badge","shape":{"radius":0.5,"type":"circle"}})");
+}
+
+TEST_CASE("parent keyed variants flatten the variant key onto the parent object")
+{
+	const Preference number{"volume", 7};
+	CHECK(jw::to_value(number).dump() == R"({"name":"volume","number":7})");
+	const Preference number_copy = jw::from_json<Preference>(jw::parse(R"({"name":"volume","number":7})"));
+	CHECK(number_copy.name == "volume");
+	CHECK(std::get<int>(number_copy.setting) == 7);
+
+	const Preference text{"label", std::string{"hi"}};
+	CHECK(jw::to_value(text).dump() == R"({"name":"label","text":"hi"})");
+	CHECK(std::get<std::string>(jw::from_json<Preference>(jw::to_value(text)).setting) == "hi");
+
+	const Preference extra = jw::from_json<Preference>(jw::parse(R"({"name":"volume","number":7,"extra":true})"));
+	CHECK(std::get<int>(extra.setting) == 7);
+
+	CHECK_THROWS_AS(jw::parse("1").get<Preference>(), jw::type_error);
+	CHECK_THROWS_AS(jw::parse(R"({"name":"volume"})").get<Preference>(), jw::type_error);
+	CHECK_THROWS_AS(jw::parse(R"({"name":"volume","number":7,"text":"hi"})").get<Preference>(), jw::type_error);
+	CHECK_THROWS_AS(jw::parse(R"({"name":"volume","nope":1})").get<Preference>(), jw::type_error);
+
+	const CollidingPreference colliding{"x", 1};
+	CHECK_THROWS_AS(jw::to_value(colliding), jw::type_error);
+
+	const LabeledPreference mixed{"badge", "circle", Circle{0.5}, 3};
+	CHECK(jw::to_value(mixed).dump() == R"({"name":"badge","type":"circle","shape":{"radius":0.5},"number":3})");
+	const LabeledPreference mixed_copy = jw::from_json<LabeledPreference>(jw::to_value(mixed));
+	CHECK(mixed_copy.type == "circle");
+	REQUIRE(std::holds_alternative<Circle>(mixed_copy.shape));
+	CHECK(std::get<int>(mixed_copy.setting) == 3);
+}
+
 TEST_CASE("macros accept 32 elements")
 {
 	WideObject object{};
@@ -985,6 +1108,31 @@ TEST_CASE("json schema for structs, enums, and variants")
 	CHECK(setting["oneOf"][1].get<bool>("additionalProperties") == false);
 
 	CHECK_THROWS_AS(jw::schema::of<NumberOrCircle>(), jw::type_error);
+
+	const auto figure = jw::schema::of<Figure>();
+	CHECK(figure.get<std::string>("title") == "Figure");
+	CHECK(figure["oneOf"].size() == 2);
+	CHECK(figure["oneOf"][0]["properties"]["name"].get<std::string>("type") == "string");
+	CHECK(figure["oneOf"][0]["properties"]["type"].get<std::string>("const") == "circle");
+	CHECK(figure["oneOf"][0]["properties"]["shape"].get<std::string>("title") == "Circle");
+	CHECK(figure["oneOf"][0]["properties"]["shape"]["properties"]["radius"].get<std::string>("type") == "number");
+	CHECK_FALSE(figure["oneOf"][0]["properties"]["shape"]["properties"].has_key("type"));
+	CHECK(figure["oneOf"][0]["required"].at<std::string>(0) == "name");
+	CHECK(figure["oneOf"][0]["required"].at<std::string>(1) == "type");
+	CHECK(figure["oneOf"][0]["required"].at<std::string>(2) == "shape");
+	CHECK(figure["oneOf"][1]["properties"]["type"].get<std::string>("const") == "rect");
+	CHECK(figure["oneOf"][1]["properties"]["shape"].get<std::string>("title") == "Rect");
+
+	const auto preference = jw::schema::of<Preference>();
+	CHECK(preference.get<std::string>("title") == "Preference");
+	CHECK(preference["oneOf"].size() == 2);
+	CHECK(preference["oneOf"][0]["properties"]["name"].get<std::string>("type") == "string");
+	CHECK(preference["oneOf"][0]["properties"]["number"].get<std::string>("type") == "integer");
+	CHECK_FALSE(preference["oneOf"][0]["properties"].has_key("setting"));
+	CHECK(preference["oneOf"][0]["required"].at<std::string>(0) == "name");
+	CHECK(preference["oneOf"][0]["required"].at<std::string>(1) == "number");
+	CHECK(preference["oneOf"][1]["properties"]["text"].get<std::string>("type") == "string");
+	CHECK(preference["oneOf"][1]["required"].at<std::string>(1) == "text");
 
 	const auto bare = jw::schema::of<BareSchema>();
 	CHECK_FALSE(bare.has_key("title"));
@@ -1254,6 +1402,20 @@ TEST_CASE("optional_of leaves object properties out of required")
 	CHECK(setting["oneOf"][0]["properties"]["number"].get<std::string>("type") == "integer");
 	CHECK(setting["oneOf"][1]["required"].at<std::string>(0) == "text");
 	CHECK(setting["oneOf"][1]["properties"]["text"].get<std::string>("type") == "string");
+
+	const auto figure = jw::schema::optional_of<Figure>();
+	CHECK(figure["oneOf"][0]["required"].size() == 2);
+	CHECK(figure["oneOf"][0]["required"].at<std::string>(0) == "type");
+	CHECK(figure["oneOf"][0]["required"].at<std::string>(1) == "shape");
+	CHECK(figure["oneOf"][0]["properties"]["type"].get<std::string>("const") == "circle");
+	CHECK(figure["oneOf"][1]["required"].at<std::string>(0) == "type");
+	CHECK(figure["oneOf"][1]["required"].at<std::string>(1) == "shape");
+
+	const auto preference = jw::schema::optional_of<Preference>();
+	CHECK(preference["oneOf"][0]["required"].size() == 1);
+	CHECK(preference["oneOf"][0]["required"].at<std::string>(0) == "number");
+	CHECK_FALSE(preference["oneOf"][0]["properties"].has_key("setting"));
+	CHECK(preference["oneOf"][1]["required"].at<std::string>(0) == "text");
 
 	const auto point = jw::schema::optional_of<TuplePoint>();
 	CHECK(point.get<int>("minItems") == 1);
@@ -1683,6 +1845,36 @@ TEST_CASE("override_from_json merges existing values")
 	keyed = jw::from_json<ShapeKey>(jw::parse(R"({"circle":{"radius":1.5}})"));
 	CHECK_THROWS_AS(
 		jw::override_from_json(keyed, jw::parse(R"({"circle":{"radius":2},"rect":{"w":1,"h":1}})")), jw::type_error);
+
+	Figure figure = jw::from_json<Figure>(jw::parse(R"({"name":"badge","type":"circle","shape":{"radius":1.5}})"));
+	jw::override_from_json(figure, jw::parse(R"({"shape":{"radius":2}})"));
+	CHECK(figure.name == "badge");
+	CHECK(figure.type == "circle");
+	REQUIRE(std::holds_alternative<Circle>(figure.shape));
+	CHECK(std::get<Circle>(figure.shape).radius == doctest::Approx(2));
+	jw::override_from_json(figure, jw::parse(R"({"name":"pin"})"));
+	CHECK(figure.name == "pin");
+	CHECK(std::get<Circle>(figure.shape).radius == doctest::Approx(2));
+	CHECK_THROWS_AS(jw::override_from_json(figure, jw::parse(R"({"type":"rect","shape":{"w":2}})")), jw::missing_key);
+	jw::override_from_json(figure, jw::parse(R"({"type":"rect","shape":{"w":2,"h":3}})"));
+	CHECK(figure.type == "rect");
+	REQUIRE(std::holds_alternative<Rect>(figure.shape));
+	CHECK(std::get<Rect>(figure.shape).w == doctest::Approx(2));
+	CHECK(std::get<Rect>(figure.shape).h == doctest::Approx(3));
+	figure = jw::from_json<Figure>(jw::parse(R"({"name":"badge","type":"circle","shape":{"radius":1.5}})"));
+	CHECK_THROWS_AS(jw::override_from_json(figure, jw::parse(R"({"type":"rect"})")), jw::missing_key);
+
+	check_override<Preference>(R"({"name":"volume","number":1})",
+		R"({"number":2})",
+		R"({"name":"volume","number":2})");
+	check_override<Preference>(R"({"name":"volume","number":1})",
+		R"({"name":"level"})",
+		R"({"name":"level","number":1})");
+	check_override_throws<Preference, jw::type_error>(R"({"name":"volume","number":1})",
+		R"({"text":"hi","number":2})");
+	check_override<Preference>(R"({"name":"volume","number":1})",
+		R"({"text":"hi"})",
+		R"({"name":"volume","text":"hi"})");
 
 	check_override<Address>(R"({"city":"Singapore","zip":1})",
 		R"({"$replace":true,"city":"Tokyo","zip":9})",
